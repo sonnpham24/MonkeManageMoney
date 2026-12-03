@@ -11,6 +11,7 @@ export interface I18nDict {
     recurring: string;
     importExport: string;
     settings: string;
+    phoneSync: string;
   };
   common: {
     addQuick: string;
@@ -220,6 +221,31 @@ export interface I18nDict {
     notPackaged: string;
     errorPrefix: string;
   };
+  phoneSync: {
+    title: string;
+    installTitle: string;
+    installDesc: string;
+    lanServerTitle: string;
+    startServer: string;
+    stopServer: string;
+    serverRunning: string;
+    serverStopped: string;
+    pairTokenLabel: string;
+    lanAddressLabel: string;
+    scanOnPhoneHint: string;
+    mobileSectionTitle: string;
+    scanQrBtn: string;
+    stopCameraBtn: string;
+    peerUrlLabel: string;
+    tokenInputLabel: string;
+    syncNowBtn: string;
+    syncing: string;
+    syncSuccess: string;
+    syncFailed: string;
+    lastSynced: string;
+    neverSynced: string;
+    invalidQr: string;
+  };
   pinLock: {
     title: string;
     subtitle: string;
@@ -248,6 +274,7 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       recurring: 'Định kỳ',
       importExport: 'Xuất / Nhập',
       settings: 'Cài đặt',
+      phoneSync: 'Đồng bộ ĐT',
     },
     common: {
       addQuick: 'Thêm nhanh',
@@ -457,6 +484,31 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       notPackaged: 'Chỉ khả dụng trên bản cài đặt .exe đã đóng gói',
       errorPrefix: 'Lỗi kiểm tra cập nhật',
     },
+    phoneSync: {
+      title: 'Cài Đặt & Đồng Bộ Điện Thoại',
+      installTitle: '1. Cài App Android qua mã QR',
+      installDesc: 'Quét bằng camera Android để tải MonkeManageMoney.apk từ GitHub Releases',
+      lanServerTitle: '2. Đồng bộ 2 chiều qua Wi-Fi nội bộ',
+      startServer: 'Bật máy chủ đồng bộ Wi-Fi',
+      stopServer: 'Tắt máy chủ',
+      serverRunning: 'Đang mở kết nối Wi-Fi nội bộ',
+      serverStopped: 'Máy chủ đồng bộ đang tắt',
+      pairTokenLabel: 'Mã ghép đôi',
+      lanAddressLabel: 'Địa chỉ LAN',
+      scanOnPhoneHint: 'Mở app trên điện thoại -> Đồng bộ ĐT -> quét mã QR này để nhận dữ liệu & đồng bộ 2 chiều',
+      mobileSectionTitle: 'Đồng bộ với Máy tính qua Wi-Fi',
+      scanQrBtn: 'Quét mã QR trên Máy tính',
+      stopCameraBtn: 'Tắt camera',
+      peerUrlLabel: 'Địa chỉ máy tính',
+      tokenInputLabel: 'Mã ghép đôi',
+      syncNowBtn: 'Đồng bộ ngay',
+      syncing: 'Đang đồng bộ...',
+      syncSuccess: 'Đồng bộ hoàn tất',
+      syncFailed: 'Không thể kết nối máy tính',
+      lastSynced: 'Lần đồng bộ gần nhất',
+      neverSynced: 'Chưa đồng bộ lần nào',
+      invalidQr: 'Mã QR không hợp lệ',
+    },
     pinLock: {
       title: 'Ứng dụng đang được khóa',
       subtitle: 'Nhập mã PIN cá nhân để tiếp tục',
@@ -483,6 +535,7 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       recurring: 'Recurring',
       importExport: 'Import / Export',
       settings: 'Settings',
+      phoneSync: 'Phone Sync',
     },
     common: {
       addQuick: 'Quick Add',
@@ -691,6 +744,31 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       restartInstallBtn: 'Restart & Install',
       notPackaged: 'Only available in packaged .exe builds',
       errorPrefix: 'Update check failed',
+    },
+    phoneSync: {
+      title: 'Android App & Wi-Fi Sync',
+      installTitle: '1. Install Android App via QR',
+      installDesc: 'Scan with Android camera to download MonkeManageMoney.apk from GitHub Releases',
+      lanServerTitle: '2. 2-Way Wi-Fi LAN Sync',
+      startServer: 'Start Wi-Fi Sync Server',
+      stopServer: 'Stop Server',
+      serverRunning: 'Listening on local Wi-Fi',
+      serverStopped: 'Sync server is stopped',
+      pairTokenLabel: 'Pairing code',
+      lanAddressLabel: 'LAN address',
+      scanOnPhoneHint: 'Open app on Android -> Phone Sync -> scan this QR to pair & sync 2-way',
+      mobileSectionTitle: 'Sync with PC over Wi-Fi',
+      scanQrBtn: 'Scan PC QR Code',
+      stopCameraBtn: 'Stop Camera',
+      peerUrlLabel: 'PC URL',
+      tokenInputLabel: 'Pairing code',
+      syncNowBtn: 'Sync Now',
+      syncing: 'Syncing...',
+      syncSuccess: 'Sync completed',
+      syncFailed: 'Cannot reach PC',
+      lastSynced: 'Last synced',
+      neverSynced: 'Never synced',
+      invalidQr: 'Invalid QR code',
     },
     pinLock: {
       title: 'Application Locked',

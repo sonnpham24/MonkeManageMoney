@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { runInTransaction, type Db } from '../db/database';
 import { getSettings } from '../repositories/settingsRepo';
 import { adjustWalletBalance, getWalletById } from '../repositories/walletRepo';
@@ -110,7 +111,9 @@ const TX_SELECT = `
 
 export function getTransactionById(db: Db, id: number): TransactionWithDetails | null {
   const settings = getSettings(db);
-  const row = db.prepare(`${TX_SELECT} WHERE t.id = ?`).get(id) as unknown as TxJoinedRow | undefined;
+  const row = db
+    .prepare(`${TX_SELECT} WHERE t.id = ? AND t.deleted_at IS NULL`)
+    .get(id) as unknown as TxJoinedRow | undefined;
   return row ? mapTxRow(row, settings.primaryCurrency) : null;
 }
 
@@ -211,14 +214,14 @@ function validateAndResolveTxInput(db: Db, input: CreateTransactionInput) {
 
 export function createTransaction(db: Db, input: CreateTransactionInput): TransactionWithDetails {
   const resolved = validateAndResolveTxInput(db, input);
-  const now = toLocalDateTimeStr(new Date());
+  const nowIso = new Date().toISOString();
 
   const newId = runInTransaction(db, () => {
     const res = db
       .prepare(
         `INSERT INTO transactions
-          (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, occurred_at, note, tags_json, recurring_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, occurred_at, note, tags_json, recurring_id, created_at, updated_at, sync_id, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
       )
       .run(
         resolved.type,
@@ -231,8 +234,9 @@ export function createTransaction(db: Db, input: CreateTransactionInput): Transa
         resolved.note,
         JSON.stringify(resolved.tags),
         resolved.recurringId,
-        now,
-        now,
+        nowIso,
+        nowIso,
+        crypto.randomUUID(),
       );
 
     applyBalanceEffect(db, resolved, 1);
@@ -246,7 +250,7 @@ export function updateTransaction(db: Db, input: UpdateTransactionInput): Transa
   const existing = getTransactionById(db, input.id);
   if (!existing) throw new Error('Transaction not found');
   const resolved = validateAndResolveTxInput(db, input);
-  const now = toLocalDateTimeStr(new Date());
+  const nowIso = new Date().toISOString();
 
   runInTransaction(db, () => {
     applyBalanceEffect(
@@ -286,7 +290,7 @@ export function updateTransaction(db: Db, input: UpdateTransactionInput): Transa
       resolved.occurredAt,
       resolved.note,
       JSON.stringify(resolved.tags),
-      now,
+      nowIso,
       input.id,
     );
 
@@ -314,7 +318,12 @@ export function deleteTransaction(db: Db, id: number): void {
       },
       -1,
     );
-    db.prepare('DELETE FROM transactions WHERE id = ?').run(id);
+    const nowIso = new Date().toISOString();
+    db.prepare('UPDATE transactions SET deleted_at = ?, updated_at = ? WHERE id = ?').run(
+      nowIso,
+      nowIso,
+      id,
+    );
   });
 }
 
@@ -337,7 +346,7 @@ export function duplicateTransaction(db: Db, id: number): TransactionWithDetails
 
 export function listTransactions(db: Db, filter: TransactionFilter = {}): TransactionWithDetails[] {
   const settings = getSettings(db);
-  const clauses: string[] = [];
+  const clauses: string[] = ['t.deleted_at IS NULL'];
   const params: Array<string | number> = [];
 
   if (filter.search && filter.search.trim()) {
@@ -389,7 +398,9 @@ export function listTransactions(db: Db, filter: TransactionFilter = {}): Transa
 }
 
 export function listAllTags(db: Db): string[] {
-  const rows = db.prepare('SELECT tags_json FROM transactions').all() as Array<{ tags_json: string }>;
+  const rows = db
+    .prepare('SELECT tags_json FROM transactions WHERE deleted_at IS NULL')
+    .all() as Array<{ tags_json: string }>;
   const tagSet = new Set<string>();
   for (const row of rows) {
     for (const tag of safeParseTags(row.tags_json)) {
@@ -409,7 +420,7 @@ export function suggestCategoryAndTags(
       `SELECT t.category_id, t.note, t.tags_json
        FROM transactions t
        JOIN categories c ON c.id = t.category_id
-       WHERE t.type = ? AND c.is_archived = 0
+       WHERE t.deleted_at IS NULL AND c.deleted_at IS NULL AND t.type = ? AND c.is_archived = 0
        ORDER BY t.occurred_at DESC, t.id DESC
        LIMIT 150`,
     )

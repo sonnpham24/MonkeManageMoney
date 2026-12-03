@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { runInTransaction, type Db } from '../db/database';
 import { getWalletById } from '../repositories/walletRepo';
 import { getCategoryById } from '../repositories/categoryRepo';
@@ -73,13 +74,17 @@ const RULE_SELECT = `
 
 export function listRecurringRules(db: Db): RecurringRule[] {
   const rows = db
-    .prepare(`${RULE_SELECT} ORDER BY r.is_active DESC, r.next_due_date ASC, r.id DESC`)
+    .prepare(
+      `${RULE_SELECT} WHERE r.deleted_at IS NULL ORDER BY r.is_active DESC, r.next_due_date ASC, r.id DESC`,
+    )
     .all() as unknown as RuleRow[];
   return rows.map(mapRuleRow);
 }
 
 export function getRecurringRuleById(db: Db, id: number): RecurringRule | null {
-  const row = db.prepare(`${RULE_SELECT} WHERE r.id = ?`).get(id) as unknown as RuleRow | undefined;
+  const row = db
+    .prepare(`${RULE_SELECT} WHERE r.id = ? AND r.deleted_at IS NULL`)
+    .get(id) as unknown as RuleRow | undefined;
   return row ? mapRuleRow(row) : null;
 }
 
@@ -118,11 +123,12 @@ function validateRuleInput(db: Db, input: CreateRecurringRuleInput) {
 
 export function createRecurringRule(db: Db, input: CreateRecurringRuleInput): RecurringRule {
   const resolved = validateRuleInput(db, input);
+  const nowIso = new Date().toISOString();
   const res = db
     .prepare(
       `INSERT INTO recurring_rules
-        (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, note, tags_json, frequency, next_due_date, time_of_day, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, note, tags_json, frequency, next_due_date, time_of_day, is_active, sync_id, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL)`,
     )
     .run(
       resolved.type,
@@ -136,6 +142,8 @@ export function createRecurringRule(db: Db, input: CreateRecurringRuleInput): Re
       resolved.frequency,
       resolved.nextDueDate,
       resolved.timeOfDay,
+      crypto.randomUUID(),
+      nowIso,
     );
   return getRecurringRuleById(db, Number(res.lastInsertRowid))!;
 }
@@ -148,7 +156,7 @@ export function updateRecurringRule(db: Db, input: UpdateRecurringRuleInput): Re
   db.prepare(
     `UPDATE recurring_rules SET
       type = ?, amount = ?, wallet_id = ?, destination_wallet_id = ?, destination_amount = ?,
-      category_id = ?, note = ?, tags_json = ?, frequency = ?, next_due_date = ?, time_of_day = ?, is_active = ?
+      category_id = ?, note = ?, tags_json = ?, frequency = ?, next_due_date = ?, time_of_day = ?, is_active = ?, updated_at = ?
      WHERE id = ?`,
   ).run(
     resolved.type,
@@ -163,20 +171,34 @@ export function updateRecurringRule(db: Db, input: UpdateRecurringRuleInput): Re
     resolved.nextDueDate,
     resolved.timeOfDay,
     input.isActive ? 1 : 0,
+    new Date().toISOString(),
     input.id,
   );
   return getRecurringRuleById(db, input.id)!;
 }
 
 export function removeRecurringRule(db: Db, id: number): void {
-  db.prepare('DELETE FROM recurring_rules WHERE id = ?').run(id);
+  const nowIso = new Date().toISOString();
+  runInTransaction(db, () => {
+    db.prepare('UPDATE pending_recurring SET deleted_at = ?, updated_at = ? WHERE rule_id = ?').run(
+      nowIso,
+      nowIso,
+      id,
+    );
+    db.prepare('UPDATE recurring_rules SET deleted_at = ?, updated_at = ? WHERE id = ?').run(
+      nowIso,
+      nowIso,
+      id,
+    );
+  });
 }
 
 export function syncDueRecurring(db: Db, todayStr: string = toLocalDateStr(new Date())): PendingRecurring[] {
+  const nowIso = new Date().toISOString();
   runInTransaction(db, () => {
     const dueRules = db
       .prepare(
-        `SELECT * FROM recurring_rules WHERE is_active = 1 AND next_due_date <= ?`,
+        `SELECT * FROM recurring_rules WHERE deleted_at IS NULL AND is_active = 1 AND next_due_date <= ?`,
       )
       .all(todayStr) as Array<{
         id: number;
@@ -194,11 +216,11 @@ export function syncDueRecurring(db: Db, todayStr: string = toLocalDateStr(new D
       }>;
 
     const insertPending = db.prepare(
-      `INSERT OR IGNORE INTO pending_recurring (rule_id, due_date, status, snapshot_json)
-       VALUES (?, ?, 'pending', ?)`,
+      `INSERT OR IGNORE INTO pending_recurring (rule_id, due_date, status, snapshot_json, sync_id, updated_at, deleted_at)
+       VALUES (?, ?, 'pending', ?, ?, ?, NULL)`,
     );
     const updateRuleDue = db.prepare(
-      `UPDATE recurring_rules SET next_due_date = ? WHERE id = ?`,
+      `UPDATE recurring_rules SET next_due_date = ?, updated_at = ? WHERE id = ?`,
     );
 
     for (const rule of dueRules) {
@@ -236,12 +258,12 @@ export function syncDueRecurring(db: Db, todayStr: string = toLocalDateStr(new D
           frequency: rule.frequency,
           timeOfDay: rule.time_of_day || '09:00',
         };
-        insertPending.run(rule.id, cursor, JSON.stringify(snapshot));
+        insertPending.run(rule.id, cursor, JSON.stringify(snapshot), crypto.randomUUID(), nowIso);
         cursor = advanceDueDate(cursor, rule.frequency);
         guard++;
       }
 
-      updateRuleDue.run(cursor, rule.id);
+      updateRuleDue.run(cursor, nowIso, rule.id);
     }
   });
 
@@ -251,7 +273,7 @@ export function syncDueRecurring(db: Db, todayStr: string = toLocalDateStr(new D
 export function listPendingRecurring(db: Db): PendingRecurring[] {
   const rows = db
     .prepare(
-      `SELECT * FROM pending_recurring WHERE status = 'pending' ORDER BY due_date ASC, id ASC`,
+      `SELECT * FROM pending_recurring WHERE deleted_at IS NULL AND status = 'pending' ORDER BY due_date ASC, id ASC`,
     )
     .all() as Array<{
       id: number;
@@ -272,7 +294,7 @@ export function listPendingRecurring(db: Db): PendingRecurring[] {
 
 export function approvePendingRecurring(db: Db, pendingId: number): TransactionWithDetails {
   const row = db
-    .prepare(`SELECT * FROM pending_recurring WHERE id = ? AND status = 'pending'`)
+    .prepare(`SELECT * FROM pending_recurring WHERE id = ? AND status = 'pending' AND deleted_at IS NULL`)
     .get(pendingId) as
     | {
         id: number;
@@ -302,14 +324,17 @@ export function approvePendingRecurring(db: Db, pendingId: number): TransactionW
       recurringId: row.rule_id,
     });
 
-    db.prepare(`UPDATE pending_recurring SET status = 'approved' WHERE id = ?`).run(pendingId);
+    db.prepare(`UPDATE pending_recurring SET status = 'approved', updated_at = ? WHERE id = ?`).run(
+      new Date().toISOString(),
+      pendingId,
+    );
     return tx;
   });
 }
 
 export function skipPendingRecurring(db: Db, pendingId: number): void {
-  db.prepare(`UPDATE pending_recurring SET status = 'skipped' WHERE id = ? AND status = 'pending'`).run(
-    pendingId,
-  );
+  db.prepare(
+    `UPDATE pending_recurring SET status = 'skipped', updated_at = ? WHERE id = ? AND status = 'pending' AND deleted_at IS NULL`,
+  ).run(new Date().toISOString(), pendingId);
 }
 

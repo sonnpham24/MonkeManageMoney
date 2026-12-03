@@ -30,6 +30,7 @@ Mỗi khi bạn sửa code/vá lỗi xong và muốn đẩy bản cập nhật t
    - Bản vá nhỏ (`1.0.0 -> 1.0.1`): `npm run release:patch`
    - Tính năng mới (`1.0.0 -> 1.1.0`): `npm run release:minor`
    - Thay đổi lớn (`1.0.0 -> 2.0.0`): `npm run release:major`
-3. GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)) tự chạy `typecheck`, `test`, `build` và tạo GitHub Release mới đính kèm `Setup.exe`, `Portable.exe`, `latest.yml`.
-4. Ở lần mở tiếp theo của app (hoặc khi bấm **Kiểm tra cập nhật** trong **Cài đặt**), app sẽ hỏi xác nhận tải về và khởi động lại để cài đặt. Toàn bộ dữ liệu SQLite trong `%APPDATA%\MonkeManageMoney\monke-money.db` được giữ nguyên.
+3. GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)) tự chạy `typecheck`, `test`, `build` và tạo GitHub Release mới đính kèm `Setup.exe`, `Portable.exe`, `latest.yml` (Windows) và `MonkeManageMoney.apk` (Android).
+4. Trên Desktop, mở **Cài đặt** -> **Kiểm tra cập nhật** để tải bản mới (dữ liệu SQLite trong `%APPDATA%\MonkeManageMoney\monke-money.db` được giữ nguyên).
+5. Trên Android, mở mục **Đồng bộ ĐT** trên app Desktop để quét QR tải `MonkeManageMoney.apk` và đồng bộ dữ liệu 2 chiều qua Wi-Fi nội bộ.
 

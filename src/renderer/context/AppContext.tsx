@@ -17,6 +17,7 @@ export type NavPage =
   | 'budgets'
   | 'recurring'
   | 'importExport'
+  | 'phoneSync'
   | 'settings';
 
 interface ToastMessage {
@@ -169,6 +170,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    const unsub = window.api?.sync?.onRemoteSync?.(() => {
+      void loadUnlockedData();
+    });
+    return () => {
+      unsub?.();
+    };
+  }, [loadUnlockedData]);
+
   const updateAppSettings = useCallback(
     async (patch: Partial<Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme'>>) => {
       const next = await window.api.settings.update(patch);
@@ -264,7 +274,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   return (
     <AppContext.Provider value={value}>
       {children}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+      <div className="fixed bottom-20 md:bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}

@@ -12,7 +12,22 @@ import { WalletsPage } from '../../src/renderer/pages/WalletsPage';
 import { DashboardPage } from '../../src/renderer/pages/DashboardPage';
 import { SettingsPage } from '../../src/renderer/pages/SettingsPage';
 import { UpdateModal } from '../../src/renderer/components/UpdateModal';
+import { PhoneSyncPage } from '../../src/renderer/pages/PhoneSyncPage';
 import type { MonkeApi } from '../../src/shared/types';
+
+vi.mock('qrcode', () => ({
+  default: {
+    toDataURL: vi.fn().mockResolvedValue('data:image/png;base64,MOCK_QR'),
+  },
+}));
+
+vi.mock('html5-qrcode', () => ({
+  Html5Qrcode: vi.fn().mockImplementation(() => ({
+    start: vi.fn().mockResolvedValue(undefined),
+    stop: vi.fn().mockResolvedValue(undefined),
+    clear: vi.fn(),
+  })),
+}));
 
 function createMockApi(overrides?: Partial<MonkeApi>): MonkeApi {
   return {
@@ -159,6 +174,49 @@ function createMockApi(overrides?: Partial<MonkeApi>): MonkeApi {
       downloadUpdate: vi.fn().mockResolvedValue(undefined),
       installUpdate: vi.fn().mockResolvedValue(undefined),
       onStateChange: vi.fn().mockReturnValue(() => {}),
+    },
+    sync: {
+      getServerStatus: vi.fn().mockResolvedValue({
+        running: false,
+        urls: [],
+        port: null,
+        token: null,
+        apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
+        lanApkUrl: null,
+      }),
+      startServer: vi.fn().mockResolvedValue({
+        running: true,
+        urls: ['http://192.168.1.10:51234'],
+        port: 51234,
+        token: 'ABC123',
+        apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
+        lanApkUrl: null,
+      }),
+      stopServer: vi.fn().mockResolvedValue({
+        running: false,
+        urls: [],
+        port: null,
+        token: null,
+        apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
+        lanApkUrl: null,
+      }),
+      getSyncConfig: vi.fn().mockResolvedValue({
+        pairedUrl: null,
+        token: null,
+        lastSyncedAt: null,
+      }),
+      saveSyncConfig: vi.fn().mockResolvedValue({
+        pairedUrl: null,
+        token: null,
+        lastSyncedAt: null,
+      }),
+      syncWithPeer: vi.fn().mockResolvedValue({
+        ok: true,
+        syncedAt: '2026-12-03T10:00:00.000Z',
+        pushed: 1,
+        pulled: 2,
+      }),
+      onRemoteSync: vi.fn().mockReturnValue(() => {}),
     },
     ...overrides,
   };
@@ -692,5 +750,79 @@ describe('UI Components', () => {
     const installBtns = await screen.findAllByRole('button', { name: 'Khởi động lại & Cài đặt' });
     fireEvent.click(installBtns[installBtns.length - 1]);
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1));
+  });
+
+  it('PhoneSyncPage toggles Desktop LAN sync server and displays QR + pair token', async () => {
+    const startServerSpy = vi.fn().mockResolvedValue({
+      running: true,
+      urls: ['http://192.168.1.55:54321'],
+      port: 54321,
+      token: 'MONK99',
+      apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
+      lanApkUrl: null,
+    });
+    const base = createMockApi();
+    window.api = createMockApi({
+      sync: {
+        ...base.sync,
+        startServer: startServerSpy,
+      },
+    });
+
+    render(
+      <AppProvider>
+        <PhoneSyncPage />
+      </AppProvider>,
+    );
+
+    const apkImg = await screen.findByAltText('APK Download QR');
+    expect(apkImg).toHaveAttribute('src', 'data:image/png;base64,MOCK_QR');
+
+    const startBtn = await screen.findByRole('button', { name: 'Bật máy chủ đồng bộ Wi-Fi' });
+    fireEvent.click(startBtn);
+    await waitFor(() => expect(startServerSpy).toHaveBeenCalledTimes(1));
+
+    expect(await screen.findByText('MONK99')).toBeInTheDocument();
+    expect(await screen.findByAltText('LAN Pair QR')).toHaveAttribute(
+      'src',
+      'data:image/png;base64,MOCK_QR',
+    );
+  });
+
+  it('PhoneSyncPage triggers manual 2-way sync in mobile mode', async () => {
+    const syncSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      syncedAt: '2026-12-03T12:00:00.000Z',
+      pushed: 2,
+      pulled: 5,
+    });
+    const base = createMockApi();
+    window.api = Object.assign(
+      createMockApi({
+        sync: {
+          ...base.sync,
+          syncWithPeer: syncSpy,
+        },
+      }),
+      { __isMobile: true },
+    );
+
+    render(
+      <AppProvider>
+        <PhoneSyncPage />
+      </AppProvider>,
+    );
+
+    const urlInput = await screen.findByPlaceholderText('http://192.168.1.10:51234');
+    const tokenInput = screen.getByPlaceholderText('ABC123');
+    fireEvent.change(urlInput, { target: { value: 'http://192.168.1.22:50000' } });
+    fireEvent.change(tokenInput, { target: { value: 'xyz789' } });
+
+    const syncBtn = screen.getByRole('button', { name: 'Đồng bộ ngay' });
+    fireEvent.click(syncBtn);
+
+    await waitFor(() =>
+      expect(syncSpy).toHaveBeenCalledWith('http://192.168.1.22:50000', 'XYZ789'),
+    );
   });
 });

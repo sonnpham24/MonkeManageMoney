@@ -1,7 +1,10 @@
+import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { seedInitialData } from './seed';
 
 export type Db = DatabaseSync;
+
+const txDepthMap = new WeakMap<Db, number>();
 
 export function openDatabase(dbPath: string): Db {
   const db = new DatabaseSync(dbPath);
@@ -13,8 +16,6 @@ export function openDatabase(dbPath: string): Db {
   seedInitialData(db);
   return db;
 }
-
-const txDepthMap = new WeakMap<Db, number>();
 
 export function runInTransaction<T>(db: Db, fn: () => T): T {
   const depth = txDepthMap.get(db) ?? 0;
@@ -47,6 +48,29 @@ export function runInTransaction<T>(db: Db, fn: () => T): T {
     throw err;
   } finally {
     txDepthMap.set(db, depth);
+  }
+}
+
+function ensureColumn(db: Db, table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  }
+}
+
+function backfillSyncColumns(db: Db, table: string, fallbackUpdatedAt?: string): void {
+  const rows = db
+    .prepare(`SELECT id, sync_id, updated_at FROM ${table} WHERE sync_id IS NULL OR sync_id = '' OR updated_at IS NULL OR updated_at = ''`)
+    .all() as Array<{ id: number; sync_id: string | null; updated_at: string | null }>;
+
+  if (rows.length === 0) return;
+
+  const updateStmt = db.prepare(
+    `UPDATE ${table} SET sync_id = ?, updated_at = ? WHERE id = ?`,
+  );
+  const now = fallbackUpdatedAt ?? new Date().toISOString();
+  for (const row of rows) {
+    updateStmt.run(row.sync_id || crypto.randomUUID(), row.updated_at || now, row.id);
   }
 }
 
@@ -107,11 +131,6 @@ export function runMigrations(db: Db): void {
       limit_amount REAL NOT NULL CHECK(limit_amount > 0)
     );
 
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_budgets_overall_month
-      ON budgets(month) WHERE category_id IS NULL;
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_budgets_cat_month
-      ON budgets(month, category_id) WHERE category_id IS NOT NULL;
-
     CREATE TABLE IF NOT EXISTS recurring_rules (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       type TEXT NOT NULL CHECK(type IN ('income', 'expense', 'transfer')),
@@ -138,5 +157,33 @@ export function runMigrations(db: Db): void {
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_rule_due
       ON pending_recurring(rule_id, due_date);
+  `);
+
+  // Reversible/idempotent sync metadata migration (preserves 100% existing local rows)
+  const syncTables = [
+    'wallets',
+    'categories',
+    'transactions',
+    'budgets',
+    'recurring_rules',
+    'pending_recurring',
+  ] as const;
+
+  for (const tbl of syncTables) {
+    ensureColumn(db, tbl, 'sync_id', 'TEXT');
+    ensureColumn(db, tbl, 'updated_at', 'TEXT');
+    ensureColumn(db, tbl, 'deleted_at', 'TEXT');
+    backfillSyncColumns(db, tbl);
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_${tbl}_sync_id ON ${tbl}(sync_id);`);
+  }
+
+  // Recreate budget uniqueness indexes excluding soft-deleted rows
+  db.exec(`
+    DROP INDEX IF EXISTS idx_budgets_overall_month;
+    DROP INDEX IF EXISTS idx_budgets_cat_month;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_budgets_overall_month
+      ON budgets(month) WHERE category_id IS NULL AND deleted_at IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_budgets_cat_month
+      ON budgets(month, category_id) WHERE category_id IS NOT NULL AND deleted_at IS NULL;
   `);
 }

@@ -5,12 +5,18 @@ import { openDatabase, type Db } from './db/database';
 import { registerIpcHandlers } from './ipc/registerHandlers';
 import { getSettings } from './repositories/settingsRepo';
 import { UpdaterService } from './services/updaterService';
+import { LanSyncServer } from './services/lanSyncServer';
 
 let mainWindow: BrowserWindow | null = null;
 let db: Db | null = null;
 let updater: UpdaterService | null = null;
+let lanSync: LanSyncServer | null = null;
 
 function closeDbSafely(): void {
+  if (lanSync) {
+    void lanSync.stop();
+    lanSync = null;
+  }
   if (db) {
     try {
       db.close();
@@ -92,7 +98,17 @@ app.whenReady().then(() => {
       }
     },
   });
-  registerIpcHandlers(db, dbPath, () => mainWindow, updater);
+  registerIpcHandlers(
+    db,
+    dbPath,
+    () => mainWindow,
+    updater,
+    (lanSync = new LanSyncServer(db, () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('sync:data-updated');
+      }
+    })),
+  );
   createMainWindow();
 
   app.on('activate', () => {

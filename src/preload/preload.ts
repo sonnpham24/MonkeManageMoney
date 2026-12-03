@@ -84,6 +84,21 @@ const api: MonkeApi = {
       };
     },
   },
+  sync: {
+    getServerStatus: () => ipcRenderer.invoke('sync:getServerStatus'),
+    startServer: () => ipcRenderer.invoke('sync:startServer'),
+    stopServer: () => ipcRenderer.invoke('sync:stopServer'),
+    getSyncConfig: () => ipcRenderer.invoke('sync:getSyncConfig'),
+    saveSyncConfig: (patch) => ipcRenderer.invoke('sync:saveSyncConfig', patch),
+    syncWithPeer: (url, token) => ipcRenderer.invoke('sync:syncWithPeer', url, token),
+    onRemoteSync: (cb) => {
+      const listener = () => cb();
+      ipcRenderer.on('sync:data-updated', listener);
+      return () => {
+        ipcRenderer.removeListener('sync:data-updated', listener);
+      };
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld('api', api);

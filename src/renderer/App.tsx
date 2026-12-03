@@ -12,6 +12,7 @@ import { CategoriesPage } from './pages/CategoriesPage';
 import { BudgetsPage } from './pages/BudgetsPage';
 import { RecurringPage } from './pages/RecurringPage';
 import { ImportExportPage } from './pages/ImportExportPage';
+import { PhoneSyncPage } from './pages/PhoneSyncPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 function AppShell() {
@@ -61,7 +62,7 @@ function AppShell() {
   return (
     <div className="flex h-screen overflow-hidden bg-[#FBF9F5] dark:bg-[#14110F] text-stone-900 dark:text-stone-100 transition-colors duration-200">
       <Sidebar />
-      <main className="flex-1 overflow-y-auto p-6 lg:p-8">
+      <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 pb-24 md:pb-8">
         <div key={activePage} className="monke-page-enter max-w-6xl mx-auto">
           {activePage === 'dashboard' && <DashboardPage />}
           {activePage === 'transactions' && (
@@ -72,6 +73,7 @@ function AppShell() {
           {activePage === 'budgets' && <BudgetsPage />}
           {activePage === 'recurring' && <RecurringPage />}
           {activePage === 'importExport' && <ImportExportPage />}
+          {activePage === 'phoneSync' && <PhoneSyncPage />}
           {activePage === 'settings' && <SettingsPage />}
         </div>
       </main>

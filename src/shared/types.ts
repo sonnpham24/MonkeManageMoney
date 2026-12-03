@@ -322,6 +322,111 @@ export interface UpdaterState {
   errorMessage: string | null;
 }
 
+export interface SyncBaseRecord {
+  syncId: string;
+  updatedAt: string; // ISO UTC timestamp
+  deletedAt: string | null;
+}
+
+export interface SyncWalletRecord extends SyncBaseRecord {
+  name: string;
+  type: string;
+  currency: string;
+  exchangeRate: number;
+  initialBalance: number;
+  currentBalance: number;
+  isArchived: boolean;
+  createdAt: string;
+}
+
+export interface SyncCategoryRecord extends SyncBaseRecord {
+  name: string;
+  kind: CategoryKind;
+  icon: string;
+  color: string;
+  isDefault: boolean;
+  isArchived: boolean;
+}
+
+export interface SyncTransactionRecord extends SyncBaseRecord {
+  type: TransactionType;
+  amount: number;
+  walletSyncId: string;
+  destinationWalletSyncId: string | null;
+  destinationAmount: number | null;
+  categorySyncId: string | null;
+  occurredAt: string;
+  note: string;
+  tags: string[];
+  recurringSyncId: string | null;
+  createdAt: string;
+}
+
+export interface SyncBudgetRecord extends SyncBaseRecord {
+  month: string;
+  categorySyncId: string | null;
+  limitAmount: number;
+}
+
+export interface SyncRecurringRuleRecord extends SyncBaseRecord {
+  type: TransactionType;
+  amount: number;
+  walletSyncId: string;
+  destinationWalletSyncId: string | null;
+  destinationAmount: number | null;
+  categorySyncId: string | null;
+  note: string;
+  tags: string[];
+  frequency: RecurringFrequency;
+  nextDueDate: string;
+  timeOfDay: string;
+  isActive: boolean;
+}
+
+export interface SyncPendingRecurringRecord extends SyncBaseRecord {
+  ruleSyncId: string;
+  dueDate: string;
+  status: 'pending' | 'approved' | 'skipped';
+  snapshot: PendingRecurring['snapshot'] & {
+    walletSyncId?: string;
+    destinationWalletSyncId?: string | null;
+    categorySyncId?: string | null;
+  };
+}
+
+export interface SyncDataset {
+  wallets: SyncWalletRecord[];
+  categories: SyncCategoryRecord[];
+  transactions: SyncTransactionRecord[];
+  budgets: SyncBudgetRecord[];
+  recurringRules: SyncRecurringRuleRecord[];
+  pendingRecurring: SyncPendingRecurringRecord[];
+  settings?: Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme'>;
+}
+
+export interface LanServerStatus {
+  running: boolean;
+  urls: string[];
+  port: number | null;
+  token: string | null;
+  apkUrl: string;
+  lanApkUrl: string | null;
+}
+
+export interface SyncConfig {
+  pairedUrl: string | null;
+  token: string | null;
+  lastSyncedAt: string | null;
+}
+
+export interface SyncRunResult {
+  ok: boolean;
+  syncedAt: string;
+  pushed: number;
+  pulled: number;
+  error?: string;
+}
+
 export interface MonkeApi {
   settings: {
     get: () => Promise<AppSettings>;
@@ -394,6 +499,15 @@ export interface MonkeApi {
     downloadUpdate: () => Promise<void>;
     installUpdate: () => Promise<void>;
     onStateChange: (cb: (state: UpdaterState) => void) => () => void;
+  };
+  sync: {
+    getServerStatus: () => Promise<LanServerStatus>;
+    startServer: () => Promise<LanServerStatus>;
+    stopServer: () => Promise<LanServerStatus>;
+    getSyncConfig: () => Promise<SyncConfig>;
+    saveSyncConfig: (patch: Partial<SyncConfig>) => Promise<SyncConfig>;
+    syncWithPeer: (url: string, token: string) => Promise<SyncRunResult>;
+    onRemoteSync?: (cb: () => void) => () => void;
   };
 }
 

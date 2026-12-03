@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Db } from '../db/database';
 import { getSettings } from '../repositories/settingsRepo';
 import { roundMoney, toPrimaryCurrency } from '../../shared/currency';
@@ -34,33 +35,46 @@ export function upsertBudget(db: Db, input: UpsertBudgetInput): Budget {
   if (!Number.isFinite(limitAmount) || limitAmount <= 0) {
     throw new Error('Budget limit must be greater than 0');
   }
+  const nowIso = new Date().toISOString();
 
   if (input.categoryId == null) {
     const existing = db
-      .prepare('SELECT id FROM budgets WHERE month = ? AND category_id IS NULL')
+      .prepare('SELECT id FROM budgets WHERE month = ? AND category_id IS NULL AND deleted_at IS NULL')
       .get(input.month) as { id: number } | undefined;
 
     if (existing) {
-      db.prepare('UPDATE budgets SET limit_amount = ? WHERE id = ?').run(limitAmount, existing.id);
+      db.prepare('UPDATE budgets SET limit_amount = ?, updated_at = ? WHERE id = ?').run(
+        limitAmount,
+        nowIso,
+        existing.id,
+      );
       return { id: existing.id, month: input.month, categoryId: null, limitAmount };
     }
     const res = db
-      .prepare('INSERT INTO budgets (month, category_id, limit_amount) VALUES (?, NULL, ?)')
-      .run(input.month, limitAmount);
+      .prepare(
+        'INSERT INTO budgets (month, category_id, limit_amount, sync_id, updated_at, deleted_at) VALUES (?, NULL, ?, ?, ?, NULL)',
+      )
+      .run(input.month, limitAmount, crypto.randomUUID(), nowIso);
     return { id: Number(res.lastInsertRowid), month: input.month, categoryId: null, limitAmount };
   }
 
   const existing = db
-    .prepare('SELECT id FROM budgets WHERE month = ? AND category_id = ?')
+    .prepare('SELECT id FROM budgets WHERE month = ? AND category_id = ? AND deleted_at IS NULL')
     .get(input.month, input.categoryId) as { id: number } | undefined;
 
   if (existing) {
-    db.prepare('UPDATE budgets SET limit_amount = ? WHERE id = ?').run(limitAmount, existing.id);
+    db.prepare('UPDATE budgets SET limit_amount = ?, updated_at = ? WHERE id = ?').run(
+      limitAmount,
+      nowIso,
+      existing.id,
+    );
     return { id: existing.id, month: input.month, categoryId: input.categoryId, limitAmount };
   }
   const res = db
-    .prepare('INSERT INTO budgets (month, category_id, limit_amount) VALUES (?, ?, ?)')
-    .run(input.month, input.categoryId, limitAmount);
+    .prepare(
+      'INSERT INTO budgets (month, category_id, limit_amount, sync_id, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, NULL)',
+    )
+    .run(input.month, input.categoryId, limitAmount, crypto.randomUUID(), nowIso);
   return {
     id: Number(res.lastInsertRowid),
     month: input.month,
@@ -70,7 +84,8 @@ export function upsertBudget(db: Db, input: UpsertBudgetInput): Budget {
 }
 
 export function removeBudget(db: Db, id: number): void {
-  db.prepare('DELETE FROM budgets WHERE id = ?').run(id);
+  const nowIso = new Date().toISOString();
+  db.prepare('UPDATE budgets SET deleted_at = ?, updated_at = ? WHERE id = ?').run(nowIso, nowIso, id);
 }
 
 export function listBudgetStatuses(db: Db, month: string): BudgetStatus[] {
@@ -81,7 +96,7 @@ export function listBudgetStatuses(db: Db, month: string): BudgetStatus[] {
               c.name AS category_name, c.color AS category_color
        FROM budgets b
        LEFT JOIN categories c ON c.id = b.category_id
-       WHERE b.month = ?
+       WHERE b.month = ? AND b.deleted_at IS NULL
        ORDER BY (b.category_id IS NOT NULL) ASC, b.id ASC`,
     )
     .all(month) as Array<{
@@ -103,7 +118,7 @@ export function listBudgetStatuses(db: Db, month: string): BudgetStatus[] {
       `SELECT t.category_id, t.amount, w.exchange_rate
        FROM transactions t
        JOIN wallets w ON w.id = t.wallet_id
-       WHERE t.type = 'expense' AND t.occurred_at >= ? AND t.occurred_at <= ?`,
+       WHERE t.deleted_at IS NULL AND t.type = 'expense' AND t.occurred_at >= ? AND t.occurred_at <= ?`,
     )
     .all(dateFrom, dateTo) as Array<{
       category_id: number | null;

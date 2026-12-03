@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MonkeManageMoney</string>
+    <string name="title_activity_main">MonkeManageMoney</string>
+    <string name="package_name">io.github.sonnpham24.monkemanagemoney</string>
+    <string name="custom_url_scheme">io.github.sonnpham24.monkemanagemoney</string>
+</resources>

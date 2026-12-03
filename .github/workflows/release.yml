@@ -1,4 +1,4 @@
-name: Release Windows Desktop App
+name: Release Desktop & Android App
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build-and-release:
+  build-win:
     runs-on: windows-latest
 
     steps:
@@ -48,3 +48,45 @@ jobs:
           npm run build
           npx electron-builder --win --publish always
 
+  build-android:
+    needs: build-win
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies & sync Capacitor web assets
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+
+      - name: Build Android APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename APK artifact
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk MonkeManageMoney.apk
+
+      - name: Attach MonkeManageMoney.apk to GitHub Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          files: MonkeManageMoney.apk
+          make_latest: true

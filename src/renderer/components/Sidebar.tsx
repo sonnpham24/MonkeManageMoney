@@ -7,6 +7,7 @@ import {
   PieChart,
   Plus,
   Settings,
+  Smartphone,
   Sun,
   Tags,
   Wallet as WalletIcon,
@@ -38,11 +39,13 @@ export function Sidebar() {
       badge: pendingRecurring.length > 0 ? pendingRecurring.length : undefined,
     },
     { id: 'importExport', label: dict.nav.importExport, icon: FileSpreadsheet },
+    { id: 'phoneSync', label: dict.nav.phoneSync, icon: Smartphone },
     { id: 'settings', label: dict.nav.settings, icon: Settings },
   ];
 
   return (
-    <aside className="w-64 shrink-0 border-r border-[#EAE2D7] dark:border-[#2A231F] bg-[#F5F0E8]/90 dark:bg-[#191512] backdrop-blur-sm flex flex-col justify-between p-4 select-none">
+    <>
+      <aside className="hidden md:flex w-64 shrink-0 border-r border-[#EAE2D7] dark:border-[#2A231F] bg-[#F5F0E8]/90 dark:bg-[#191512] backdrop-blur-sm flex-col justify-between p-4 select-none">
       <div className="space-y-5">
         {/* Monkey Brand Header */}
         <div className="flex items-center gap-3 px-1.5 py-1">
@@ -118,5 +121,43 @@ export function Sidebar() {
         </button>
       </div>
     </aside>
+
+    {/* Mobile Bottom Navigation */}
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#EAE2D7] dark:border-[#2A231F] bg-[#F5F0E8]/95 dark:bg-[#191512]/95 backdrop-blur-md px-2 py-1.5 flex items-center gap-1 overflow-x-auto select-none">
+      <button
+        type="button"
+        onClick={openNewTxModal}
+        aria-label={dict.common.addQuick}
+        className="shrink-0 flex items-center justify-center rounded-xl bg-[#C85A32] text-white h-10 w-10 shadow-sm shadow-[#C85A32]/25 cursor-pointer"
+      >
+        <Plus className="h-5 w-5" />
+      </button>
+      {items.map((item) => {
+        const Icon = item.icon;
+        const active = activePage === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setActivePage(item.id)}
+            aria-label={item.label}
+            className={`relative shrink-0 flex flex-col items-center justify-center rounded-xl px-2.5 py-1.5 min-w-[60px] text-[10px] font-medium transition-colors cursor-pointer ${
+              active
+                ? 'bg-[#EAE0D2] text-[#9E3E1B] dark:bg-[#2B221D] dark:text-[#F0926E]'
+                : 'text-stone-600 dark:text-stone-300'
+            }`}
+          >
+            <Icon className="h-4 w-4 mb-0.5" />
+            <span className="truncate max-w-[64px]">{item.label}</span>
+            {item.badge != null && (
+              <span className="absolute top-1 right-1 inline-flex items-center justify-center rounded-full bg-amber-500 text-white text-[9px] font-bold min-w-[15px] h-[15px] px-1">
+                {item.badge}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </nav>
+    </>
   );
 }

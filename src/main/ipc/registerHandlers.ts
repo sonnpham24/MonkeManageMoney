@@ -60,6 +60,9 @@ import {
   importJsonBackupString,
 } from '../services/backupService';
 import type { UpdaterService } from '../services/updaterService';
+import type { LanSyncServer } from '../services/lanSyncServer';
+import { applyIncomingSyncDataset, exportSyncDataset } from '../services/syncService';
+import { getRawSetting, setRawSetting } from '../repositories/settingsRepo';
 import type {
   CategoryKind,
   CreateCategoryInput,
@@ -81,6 +84,7 @@ export function registerIpcHandlers(
   dbPath: string,
   getWindow: () => BrowserWindow | null,
   updater?: UpdaterService,
+  lanSync?: LanSyncServer,
 ): void {
   let sessionUnlocked = !isPinEnabled(db);
 
@@ -387,6 +391,91 @@ export function registerIpcHandlers(
   ipcMain.handle('updater:downloadUpdate', () => updater?.downloadUpdate());
   ipcMain.handle('updater:installUpdate', () => {
     updater?.installUpdate();
+  });
+
+  // LAN Sync
+  ipcMain.handle('sync:getServerStatus', () => {
+    assertUnlocked();
+    if (!lanSync) {
+      return {
+        running: false,
+        urls: [],
+        port: null,
+        token: null,
+        apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
+        lanApkUrl: null,
+      };
+    }
+    return lanSync.getStatus();
+  });
+  ipcMain.handle('sync:startServer', async () => {
+    assertUnlocked();
+    return lanSync ? lanSync.start(0) : null;
+  });
+  ipcMain.handle('sync:stopServer', async () => {
+    assertUnlocked();
+    return lanSync ? lanSync.stop() : null;
+  });
+  ipcMain.handle('sync:getSyncConfig', () => {
+    assertUnlocked();
+    return {
+      pairedUrl: getRawSetting(db, 'sync_paired_url'),
+      token: getRawSetting(db, 'sync_token'),
+      lastSyncedAt: getRawSetting(db, 'sync_last_at'),
+    };
+  });
+  ipcMain.handle('sync:saveSyncConfig', (_e, patch: { pairedUrl?: string | null; token?: string | null; lastSyncedAt?: string | null }) => {
+    assertUnlocked();
+    if (patch.pairedUrl !== undefined) {
+      setRawSetting(db, 'sync_paired_url', patch.pairedUrl ?? '');
+    }
+    if (patch.token !== undefined) {
+      setRawSetting(db, 'sync_token', patch.token ?? '');
+    }
+    if (patch.lastSyncedAt !== undefined) {
+      setRawSetting(db, 'sync_last_at', patch.lastSyncedAt ?? '');
+    }
+    return {
+      pairedUrl: getRawSetting(db, 'sync_paired_url') || null,
+      token: getRawSetting(db, 'sync_token') || null,
+      lastSyncedAt: getRawSetting(db, 'sync_last_at') || null,
+    };
+  });
+  ipcMain.handle('sync:syncWithPeer', async (_e, url: string, token: string) => {
+    assertUnlocked();
+    const localDataset = exportSyncDataset(db);
+    const cleanUrl = url.replace(/\/+$/, '');
+    const resp = await fetch(`${cleanUrl}/api/sync/exchange`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Sync-Token': token,
+      },
+      body: JSON.stringify({ dataset: localDataset }),
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const json = (await resp.json()) as {
+      ok: boolean;
+      syncedAt: string;
+      appliedCount: number;
+      dataset: typeof localDataset;
+      error?: string;
+    };
+    if (!json.ok || !json.dataset) {
+      throw new Error(json.error || 'Sync failed');
+    }
+    const { appliedCount } = applyIncomingSyncDataset(db, json.dataset);
+    setRawSetting(db, 'sync_paired_url', cleanUrl);
+    setRawSetting(db, 'sync_token', token);
+    setRawSetting(db, 'sync_last_at', json.syncedAt);
+    return {
+      ok: true,
+      syncedAt: json.syncedAt,
+      pushed: json.appliedCount ?? 0,
+      pulled: appliedCount,
+    };
   });
 }
 
