@@ -1,0 +1,660 @@
+import type { Language } from './types';
+
+export interface I18nDict {
+  appName: string;
+  nav: {
+    dashboard: string;
+    transactions: string;
+    wallets: string;
+    categories: string;
+    budgets: string;
+    recurring: string;
+    importExport: string;
+    settings: string;
+  };
+  common: {
+    addQuick: string;
+    add: string;
+    save: string;
+    autoSaving: string;
+    autoSaved: string;
+    cancel: string;
+    delete: string;
+    edit: string;
+    duplicate: string;
+    archive: string;
+    restore: string;
+    confirm: string;
+    close: string;
+    search: string;
+    all: string;
+    reset: string;
+    loading: string;
+    noData: string;
+    actions: string;
+    archived: string;
+    showArchived: string;
+    status: string;
+    active: string;
+    paused: string;
+  };
+  txTypes: {
+    income: string;
+    expense: string;
+    transfer: string;
+  };
+  periods: {
+    day: string;
+    week: string;
+    month: string;
+    year: string;
+    custom: string;
+  };
+  frequencies: {
+    daily: string;
+    weekly: string;
+    monthly: string;
+    yearly: string;
+  };
+  dashboard: {
+    title: string;
+    totalBalance: string;
+    totalIncome: string;
+    totalExpense: string;
+    netCashflow: string;
+    categoryBreakdown: string;
+    incomeVsExpense: string;
+    walletBalances: string;
+    tagStats: string;
+    recentTransactions: string;
+    pendingRecurringBanner: string;
+    reviewNow: string;
+    expenseView: string;
+    incomeView: string;
+  };
+  transactions: {
+    title: string;
+    newTitle: string;
+    editTitle: string;
+    amount: string;
+    amountHint: string;
+    wallet: string;
+    fromWallet: string;
+    toWallet: string;
+    destinationAmount: string;
+    suggestedAmount: string;
+    category: string;
+    date: string;
+    time: string;
+    note: string;
+    tags: string;
+    tagsPlaceholder: string;
+    searchPlaceholder: string;
+    sortNewest: string;
+    sortOldest: string;
+    sortAmountDesc: string;
+    sortAmountAsc: string;
+    confirmDeleteTitle: string;
+    confirmDeleteMsg: string;
+    suggestionApplied: string;
+    applySuggestion: string;
+    mustSelectDifferentWallet: string;
+    amountPositive: string;
+  };
+  wallets: {
+    title: string;
+    newWallet: string;
+    editWallet: string;
+    name: string;
+    type: string;
+    currency: string;
+    exchangeRate: string;
+    exchangeRateHint: string;
+    initialBalance: string;
+    currentBalance: string;
+    archiveReason: string;
+    types: {
+      cash: string;
+      bank: string;
+      ewallet: string;
+      other: string;
+    };
+  };
+  categories: {
+    title: string;
+    newCategory: string;
+    editCategory: string;
+    name: string;
+    kind: string;
+    color: string;
+    icon: string;
+    archiveReason: string;
+  };
+  budgets: {
+    title: string;
+    monthLabel: string;
+    overallBudget: string;
+    setOverallBudget: string;
+    addCategoryBudget: string;
+    limitAmount: string;
+    spentAmount: string;
+    remaining: string;
+    statusOk: string;
+    statusWarning: string;
+    statusExceeded: string;
+  };
+  recurring: {
+    title: string;
+    pendingTitle: string;
+    rulesTitle: string;
+    newRule: string;
+    editRule: string;
+    frequency: string;
+    nextDueDate: string;
+    approve: string;
+    skip: string;
+    noPending: string;
+    dueDate: string;
+  };
+  importExport: {
+    title: string;
+    exportSection: string;
+    exportCsv: string;
+    exportXlsx: string;
+    downloadTemplateCsv: string;
+    downloadTemplateXlsx: string;
+    importSection: string;
+    pickFile: string;
+    columnMapping: string;
+    previewTitle: string;
+    commitImport: string;
+    validRows: string;
+    invalidRows: string;
+    importSuccess: string;
+    backupSection: string;
+    exportBackupJson: string;
+    importBackupJson: string;
+    exportBackupDb: string;
+    backupWarning: string;
+  };
+  settings: {
+    title: string;
+    language: string;
+    primaryCurrency: string;
+    theme: string;
+    themeLight: string;
+    themeDark: string;
+    security: string;
+    pinEnabled: string;
+    enablePin: string;
+    disablePin: string;
+    enterPin: string;
+    confirmPin: string;
+    pinMismatch: string;
+    pinFormat: string;
+    recoveryCodeTitle: string;
+    recoveryCodeWarning: string;
+    iSavedRecoveryCode: string;
+    shortcutsTitle: string;
+    resetDataTitle: string;
+    resetDataDesc: string;
+    resetDataBtn: string;
+    resetConfirmTitle: string;
+    resetConfirmMsg: string;
+    resetSuccess: string;
+  };
+  pinLock: {
+    title: string;
+    subtitle: string;
+    unlock: string;
+    wrongPin: string;
+    forgotPin: string;
+    recoveryTitle: string;
+    recoveryCodeLabel: string;
+    newPinLabel: string;
+    resetPinBtn: string;
+    wrongRecoveryCode: string;
+    factoryResetBtn: string;
+    factoryResetConfirm: string;
+  };
+}
+
+export const DICTIONARIES: Record<Language, I18nDict> = {
+  vi: {
+    appName: 'MonkeManageMoney',
+    nav: {
+      dashboard: 'Tổng quan',
+      transactions: 'Giao dịch',
+      wallets: 'Ví tiền',
+      categories: 'Danh mục',
+      budgets: 'Ngân sách',
+      recurring: 'Định kỳ',
+      importExport: 'Xuất / Nhập',
+      settings: 'Cài đặt',
+    },
+    common: {
+      addQuick: 'Thêm nhanh',
+      add: 'Thêm',
+      save: 'Lưu',
+      autoSaving: 'Đang tự động lưu...',
+      autoSaved: 'Đã tự động lưu',
+      cancel: 'Hủy',
+      delete: 'Xóa',
+      edit: 'Sửa',
+      duplicate: 'Nhân bản',
+      archive: 'Lưu trữ',
+      restore: 'Khôi phục',
+      confirm: 'Xác nhận',
+      close: 'Đóng',
+      search: 'Tìm kiếm',
+      all: 'Tất cả',
+      reset: 'Đặt lại',
+      loading: 'Đang tải...',
+      noData: 'Chưa có dữ liệu',
+      actions: 'Thao tác',
+      archived: 'Đã lưu trữ',
+      showArchived: 'Hiện mục đã lưu trữ',
+      status: 'Trạng thái',
+      active: 'Đang chạy',
+      paused: 'Tạm dừng',
+    },
+    txTypes: {
+      income: 'Thu nhập',
+      expense: 'Chi tiêu',
+      transfer: 'Chuyển khoản',
+    },
+    periods: {
+      day: 'Hôm nay',
+      week: 'Tuần này',
+      month: 'Tháng này',
+      year: 'Năm nay',
+      custom: 'Tùy chọn',
+    },
+    frequencies: {
+      daily: 'Hàng ngày',
+      weekly: 'Hàng tuần',
+      monthly: 'Hàng tháng',
+      yearly: 'Hàng năm',
+    },
+    dashboard: {
+      title: 'Tổng quan tài chính',
+      totalBalance: 'Tổng số dư quy đổi',
+      totalIncome: 'Tổng thu trong kỳ',
+      totalExpense: 'Tổng chi trong kỳ',
+      netCashflow: 'Chênh lệch Thu - Chi',
+      categoryBreakdown: 'Cơ cấu theo danh mục',
+      incomeVsExpense: 'Xu hướng Thu vs Chi',
+      walletBalances: 'Số dư từng ví',
+      tagStats: 'Thống kê theo Nhãn (Tag)',
+      recentTransactions: 'Giao dịch gần đây',
+      pendingRecurringBanner: 'Có giao dịch định kỳ đến hạn chờ bạn xác nhận',
+      reviewNow: 'Kiểm tra ngay',
+      expenseView: 'Chi tiêu',
+      incomeView: 'Thu nhập',
+    },
+    transactions: {
+      title: 'Lịch sử giao dịch',
+      newTitle: 'Thêm giao dịch mới',
+      editTitle: 'Chỉnh sửa giao dịch',
+      amount: 'Số tiền',
+      amountHint: 'Hỗ trợ phép tính nhanh, ví dụ: 50000+15000',
+      wallet: 'Ví nguồn',
+      fromWallet: 'Từ ví',
+      toWallet: 'Đến ví',
+      destinationAmount: 'Số tiền thực nhận ở ví đích',
+      suggestedAmount: 'Gợi ý theo tỷ giá',
+      category: 'Danh mục',
+      date: 'Ngày',
+      time: 'Giờ',
+      note: 'Tên giao dịch',
+      tags: 'Nhãn (Tag)',
+      tagsPlaceholder: 'Ví dụ: an-trua, cong-viec (cách nhau dấu phẩy)',
+      searchPlaceholder: 'Tìm tên giao dịch... (Ctrl+F)',
+      sortNewest: 'Mới nhất trước',
+      sortOldest: 'Cũ nhất trước',
+      sortAmountDesc: 'Số tiền lớn -> nhỏ',
+      sortAmountAsc: 'Số tiền nhỏ -> lớn',
+      confirmDeleteTitle: 'Xác nhận xóa giao dịch',
+      confirmDeleteMsg: 'Xóa giao dịch này sẽ hoàn lại số dư tương ứng cho ví. Bạn chắc chắn muốn xóa?',
+      suggestionApplied: 'Đã tự gợi ý từ thói quen trước đó',
+      applySuggestion: 'Áp dụng gợi ý',
+      mustSelectDifferentWallet: 'Ví nguồn và ví đích phải khác nhau',
+      amountPositive: 'Số tiền phải lớn hơn 0',
+    },
+    wallets: {
+      title: 'Quản lý Ví & Nguồn tiền',
+      newWallet: 'Thêm ví mới',
+      editWallet: 'Sửa thông tin ví',
+      name: 'Tên ví',
+      type: 'Loại ví',
+      currency: 'Tiền tệ',
+      exchangeRate: 'Tỷ giá về tiền tệ chính',
+      exchangeRateHint: '1 đơn vị tiền của ví bằng bao nhiêu đơn vị tiền tệ chính',
+      initialBalance: 'Số dư ban đầu',
+      currentBalance: 'Số dư hiện tại',
+      archiveReason: 'Ví đã có giao dịch chỉ được Lưu trữ để giữ lịch sử, không thể xóa hẳn.',
+      types: {
+        cash: 'Tiền mặt',
+        bank: 'Ngân hàng',
+        ewallet: 'Ví điện tử',
+        other: 'Khác',
+      },
+    },
+    categories: {
+      title: 'Quản lý Danh mục',
+      newCategory: 'Thêm danh mục',
+      editCategory: 'Sửa danh mục',
+      name: 'Tên danh mục',
+      kind: 'Loại',
+      color: 'Màu sắc',
+      icon: 'Biểu tượng',
+      archiveReason: 'Danh mục đã có giao dịch chỉ được Lưu trữ để giữ lịch sử, không thể xóa hẳn.',
+    },
+    budgets: {
+      title: 'Ngân sách & Hạn mức tháng',
+      monthLabel: 'Tháng áp dụng',
+      overallBudget: 'Ngân sách tổng tháng',
+      setOverallBudget: 'Đặt hạn mức tổng tháng',
+      addCategoryBudget: 'Đặt hạn mức danh mục',
+      limitAmount: 'Hạn mức',
+      spentAmount: 'Đã chi',
+      remaining: 'Còn lại',
+      statusOk: 'An toàn',
+      statusWarning: 'Sắp vượt (≥ 80%)',
+      statusExceeded: 'Vượt hạn mức (≥ 100%)',
+    },
+    recurring: {
+      title: 'Giao dịch định kỳ',
+      pendingTitle: 'Chờ xác nhận (Đến hạn)',
+      rulesTitle: 'Danh sách lịch định kỳ',
+      newRule: 'Tạo lịch định kỳ',
+      editRule: 'Sửa lịch định kỳ',
+      frequency: 'Chu kỳ',
+      nextDueDate: 'Ngày đến hạn tiếp theo',
+      approve: 'Duyệt & Ghi sổ',
+      skip: 'Bỏ qua kỳ này',
+      noPending: 'Không có giao dịch định kỳ nào đang chờ duyệt',
+      dueDate: 'Ngày đến hạn',
+    },
+    importExport: {
+      title: 'Xuất, Nhập & Sao lưu dữ liệu',
+      exportSection: 'Xuất giao dịch (CSV / Excel)',
+      exportCsv: 'Xuất file CSV',
+      exportXlsx: 'Xuất file Excel (.xlsx)',
+      downloadTemplateCsv: 'Tải file mẫu CSV',
+      downloadTemplateXlsx: 'Tải file mẫu Excel',
+      importSection: 'Nhập giao dịch từ CSV / Excel',
+      pickFile: 'Chọn file CSV hoặc Excel (.xlsx)',
+      columnMapping: 'Ghép cột dữ liệu',
+      previewTitle: 'Xem trước dữ liệu trước khi lưu',
+      commitImport: 'Lưu các dòng hợp lệ',
+      validRows: 'Dòng hợp lệ',
+      invalidRows: 'Dòng lỗi',
+      importSuccess: 'Đã nhập thành công',
+      backupSection: 'Sao lưu & Khôi phục toàn bộ ứng dụng',
+      exportBackupJson: 'Xuất bản sao lưu (.json)',
+      importBackupJson: 'Khôi phục từ file (.json)',
+      exportBackupDb: 'Xuất file SQLite (.db)',
+      backupWarning: 'Khôi phục từ file sao lưu sẽ thay thế toàn bộ dữ liệu hiện tại trên máy.',
+    },
+    settings: {
+      title: 'Cài đặt ứng dụng',
+      language: 'Ngôn ngữ hiển thị',
+      primaryCurrency: 'Tiền tệ chính để thống kê',
+      theme: 'Giao diện',
+      themeLight: 'Sáng (Light)',
+      themeDark: 'Tối (Dark)',
+      security: 'Bảo mật mã PIN cục bộ',
+      pinEnabled: 'Khóa mã PIN khi mở app',
+      enablePin: 'Bật khóa mã PIN',
+      disablePin: 'Tắt khóa mã PIN',
+      enterPin: 'Nhập mã PIN (4-6 chữ số)',
+      confirmPin: 'Nhập lại mã PIN',
+      pinMismatch: 'Hai mã PIN không khớp',
+      pinFormat: 'Mã PIN phải gồm 4 đến 6 chữ số',
+      recoveryCodeTitle: 'Mã khôi phục (Recovery Code)',
+      recoveryCodeWarning: 'Hãy lưu lại mã này ở nơi an toàn. Chỉ hiển thị 1 lần duy nhất để đặt lại PIN nếu bạn quên.',
+      iSavedRecoveryCode: 'Tôi đã lưu mã khôi phục',
+      shortcutsTitle: 'Phím tắt nhanh',
+      resetDataTitle: 'Đặt lại dữ liệu ban đầu',
+      resetDataDesc: 'Xóa toàn bộ ví, giao dịch, danh mục tùy chỉnh, ngân sách, lịch định kỳ và mã PIN để đưa ứng dụng về trạng thái mới hoàn toàn.',
+      resetDataBtn: 'Xóa toàn bộ dữ liệu',
+      resetConfirmTitle: 'Xác nhận xóa toàn bộ dữ liệu?',
+      resetConfirmMsg: 'Thao tác này không thể hoàn tác. Toàn bộ dữ liệu hiện tại sẽ bị xóa và app quay về trạng thái mặc định ban đầu.',
+      resetSuccess: 'Đã đưa ứng dụng về trạng thái ban đầu',
+    },
+    pinLock: {
+      title: 'Ứng dụng đang được khóa',
+      subtitle: 'Nhập mã PIN cá nhân để tiếp tục',
+      unlock: 'Mở khóa',
+      wrongPin: 'Mã PIN không đúng',
+      forgotPin: 'Quên mã PIN?',
+      recoveryTitle: 'Khôi phục bằng Recovery Code',
+      recoveryCodeLabel: 'Mã khôi phục',
+      newPinLabel: 'Mã PIN mới (4-6 chữ số)',
+      resetPinBtn: 'Đặt lại mã PIN',
+      wrongRecoveryCode: 'Mã khôi phục không hợp lệ',
+      factoryResetBtn: 'Xóa toàn bộ dữ liệu để đặt lại app',
+      factoryResetConfirm: 'Thao tác này xóa vĩnh viễn toàn bộ ví, giao dịch và ngân sách. Bạn chắc chắn chứ?',
+    },
+  },
+  en: {
+    appName: 'MonkeManageMoney',
+    nav: {
+      dashboard: 'Dashboard',
+      transactions: 'Transactions',
+      wallets: 'Wallets',
+      categories: 'Categories',
+      budgets: 'Budgets',
+      recurring: 'Recurring',
+      importExport: 'Import / Export',
+      settings: 'Settings',
+    },
+    common: {
+      addQuick: 'Quick Add',
+      add: 'Add',
+      save: 'Save',
+      autoSaving: 'Auto-saving...',
+      autoSaved: 'Auto-saved',
+      cancel: 'Cancel',
+      delete: 'Delete',
+      edit: 'Edit',
+      duplicate: 'Duplicate',
+      archive: 'Archive',
+      restore: 'Restore',
+      confirm: 'Confirm',
+      close: 'Close',
+      search: 'Search',
+      all: 'All',
+      reset: 'Reset',
+      loading: 'Loading...',
+      noData: 'No data yet',
+      actions: 'Actions',
+      archived: 'Archived',
+      showArchived: 'Show archived',
+      status: 'Status',
+      active: 'Active',
+      paused: 'Paused',
+    },
+    txTypes: {
+      income: 'Income',
+      expense: 'Expense',
+      transfer: 'Transfer',
+    },
+    periods: {
+      day: 'Today',
+      week: 'This week',
+      month: 'This month',
+      year: 'This year',
+      custom: 'Custom',
+    },
+    frequencies: {
+      daily: 'Daily',
+      weekly: 'Weekly',
+      monthly: 'Monthly',
+      yearly: 'Yearly',
+    },
+    dashboard: {
+      title: 'Financial Overview',
+      totalBalance: 'Total Converted Balance',
+      totalIncome: 'Total Income',
+      totalExpense: 'Total Expense',
+      netCashflow: 'Net Cashflow',
+      categoryBreakdown: 'Category Breakdown',
+      incomeVsExpense: 'Income vs Expense Trend',
+      walletBalances: 'Wallet Balances',
+      tagStats: 'Tag Statistics',
+      recentTransactions: 'Recent Transactions',
+      pendingRecurringBanner: 'Pending recurring transactions are waiting for your approval',
+      reviewNow: 'Review now',
+      expenseView: 'Expense',
+      incomeView: 'Income',
+    },
+    transactions: {
+      title: 'Transactions',
+      newTitle: 'New Transaction',
+      editTitle: 'Edit Transaction',
+      amount: 'Amount',
+      amountHint: 'Supports quick math expressions, e.g. 50000+15000',
+      wallet: 'Wallet',
+      fromWallet: 'From wallet',
+      toWallet: 'To wallet',
+      destinationAmount: 'Actual received amount',
+      suggestedAmount: 'Suggested by rate',
+      category: 'Category',
+      date: 'Date',
+      time: 'Time',
+      note: 'Transaction name',
+      tags: 'Tags',
+      tagsPlaceholder: 'e.g. lunch, work (comma separated)',
+      searchPlaceholder: 'Search transaction name... (Ctrl+F)',
+      sortNewest: 'Newest first',
+      sortOldest: 'Oldest first',
+      sortAmountDesc: 'Highest amount',
+      sortAmountAsc: 'Lowest amount',
+      confirmDeleteTitle: 'Delete Transaction',
+      confirmDeleteMsg: 'Deleting this transaction will revert its wallet balance effect. Continue?',
+      suggestionApplied: 'Suggested from past habits',
+      applySuggestion: 'Apply suggestion',
+      mustSelectDifferentWallet: 'Source and destination wallets must differ',
+      amountPositive: 'Amount must be greater than 0',
+    },
+    wallets: {
+      title: 'Wallets & Accounts',
+      newWallet: 'New Wallet',
+      editWallet: 'Edit Wallet',
+      name: 'Wallet name',
+      type: 'Type',
+      currency: 'Currency',
+      exchangeRate: 'Rate to primary currency',
+      exchangeRateHint: '1 unit of wallet currency equals how many units of primary currency',
+      initialBalance: 'Initial balance',
+      currentBalance: 'Current balance',
+      archiveReason: 'Wallets with transactions can only be Archived to preserve history.',
+      types: {
+        cash: 'Cash',
+        bank: 'Bank',
+        ewallet: 'E-Wallet',
+        other: 'Other',
+      },
+    },
+    categories: {
+      title: 'Categories',
+      newCategory: 'New Category',
+      editCategory: 'Edit Category',
+      name: 'Category name',
+      kind: 'Kind',
+      color: 'Color',
+      icon: 'Icon',
+      archiveReason: 'Categories with transactions can only be Archived to preserve history.',
+    },
+    budgets: {
+      title: 'Monthly Budgets',
+      monthLabel: 'Target Month',
+      overallBudget: 'Overall Monthly Budget',
+      setOverallBudget: 'Set Overall Budget',
+      addCategoryBudget: 'Add Category Budget',
+      limitAmount: 'Limit',
+      spentAmount: 'Spent',
+      remaining: 'Remaining',
+      statusOk: 'On track',
+      statusWarning: 'Near limit (≥ 80%)',
+      statusExceeded: 'Exceeded (≥ 100%)',
+    },
+    recurring: {
+      title: 'Recurring Transactions',
+      pendingTitle: 'Pending Approval (Due)',
+      rulesTitle: 'Recurring Rules',
+      newRule: 'New Recurring Rule',
+      editRule: 'Edit Recurring Rule',
+      frequency: 'Frequency',
+      nextDueDate: 'Next due date',
+      approve: 'Approve & Post',
+      skip: 'Skip this cycle',
+      noPending: 'No pending recurring transactions',
+      dueDate: 'Due date',
+    },
+    importExport: {
+      title: 'Import, Export & Backup',
+      exportSection: 'Export Transactions (CSV / Excel)',
+      exportCsv: 'Export CSV',
+      exportXlsx: 'Export Excel (.xlsx)',
+      downloadTemplateCsv: 'Download CSV Template',
+      downloadTemplateXlsx: 'Download Excel Template',
+      importSection: 'Import Transactions from CSV / Excel',
+      pickFile: 'Choose CSV or Excel (.xlsx) file',
+      columnMapping: 'Column Mapping',
+      previewTitle: 'Preview before saving',
+      commitImport: 'Import valid rows',
+      validRows: 'Valid rows',
+      invalidRows: 'Invalid rows',
+      importSuccess: 'Imported successfully',
+      backupSection: 'Full App Backup & Restore',
+      exportBackupJson: 'Export Backup (.json)',
+      importBackupJson: 'Restore Backup (.json)',
+      exportBackupDb: 'Export SQLite (.db)',
+      backupWarning: 'Restoring a backup replaces all current local data.',
+    },
+    settings: {
+      title: 'Application Settings',
+      language: 'Display Language',
+      primaryCurrency: 'Primary Reporting Currency',
+      theme: 'Appearance',
+      themeLight: 'Light',
+      themeDark: 'Dark',
+      security: 'Local PIN Security',
+      pinEnabled: 'Require PIN on startup',
+      enablePin: 'Enable PIN Lock',
+      disablePin: 'Disable PIN Lock',
+      enterPin: 'Enter PIN (4-6 digits)',
+      confirmPin: 'Confirm PIN',
+      pinMismatch: 'PINs do not match',
+      pinFormat: 'PIN must be 4 to 6 digits',
+      recoveryCodeTitle: 'Recovery Code',
+      recoveryCodeWarning: 'Save this code safely. It is shown once to reset your PIN if forgotten.',
+      iSavedRecoveryCode: 'I saved the recovery code',
+      shortcutsTitle: 'Keyboard Shortcuts',
+      resetDataTitle: 'Reset Application Data',
+      resetDataDesc: 'Erase all wallets, transactions, custom categories, budgets, recurring rules, and PIN to restore a fresh initial state.',
+      resetDataBtn: 'Delete All Data',
+      resetConfirmTitle: 'Confirm deleting all data?',
+      resetConfirmMsg: 'This cannot be undone. All current data will be erased and the app will return to its initial default state.',
+      resetSuccess: 'Application reset to initial state',
+    },
+    pinLock: {
+      title: 'Application Locked',
+      subtitle: 'Enter your local PIN to unlock',
+      unlock: 'Unlock',
+      wrongPin: 'Incorrect PIN',
+      forgotPin: 'Forgot PIN?',
+      recoveryTitle: 'Reset PIN with Recovery Code',
+      recoveryCodeLabel: 'Recovery Code',
+      newPinLabel: 'New PIN (4-6 digits)',
+      resetPinBtn: 'Reset PIN',
+      wrongRecoveryCode: 'Invalid recovery code',
+      factoryResetBtn: 'Erase all data and reset app',
+      factoryResetConfirm: 'This permanently deletes all wallets, transactions, and budgets. Continue?',
+    },
+  },
+};
+

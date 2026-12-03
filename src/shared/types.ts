@@ -1,0 +1,373 @@
+export type Language = 'vi' | 'en';
+export type ThemeMode = 'light' | 'dark';
+export type TransactionType = 'income' | 'expense' | 'transfer';
+export type CategoryKind = 'income' | 'expense';
+export type RecurringFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
+export type PeriodPreset = 'day' | 'week' | 'month' | 'year' | 'custom';
+export type BudgetAlertLevel = 'ok' | 'warning' | 'exceeded';
+
+export interface Wallet {
+  id: number;
+  name: string;
+  type: string;
+  currency: string;
+  exchangeRate: number; // 1 unit of wallet currency = exchangeRate units of primary currency
+  initialBalance: number;
+  currentBalance: number;
+  isArchived: boolean;
+  transactionCount?: number;
+  createdAt: string;
+}
+
+export interface CreateWalletInput {
+  name: string;
+  type: string;
+  currency: string;
+  exchangeRate: number;
+  initialBalance: number;
+}
+
+export interface UpdateWalletInput {
+  id: number;
+  name: string;
+  type: string;
+  currency: string;
+  exchangeRate: number;
+  currentBalance?: number;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  kind: CategoryKind;
+  icon: string;
+  color: string;
+  isDefault: boolean;
+  isArchived: boolean;
+  transactionCount?: number;
+}
+
+export interface CreateCategoryInput {
+  name: string;
+  kind: CategoryKind;
+  icon: string;
+  color: string;
+}
+
+export interface UpdateCategoryInput {
+  id: number;
+  name: string;
+  icon: string;
+  color: string;
+}
+
+export interface Transaction {
+  id: number;
+  type: TransactionType;
+  amount: number;
+  walletId: number;
+  destinationWalletId: number | null;
+  destinationAmount: number | null;
+  categoryId: number | null;
+  occurredAt: string; // ISO local datetime string YYYY-MM-DDTHH:mm
+  note: string;
+  tags: string[];
+  recurringId: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TransactionWithDetails extends Transaction {
+  walletName: string;
+  walletCurrency: string;
+  walletExchangeRate: number;
+  destinationWalletName: string | null;
+  destinationWalletCurrency: string | null;
+  categoryName: string | null;
+  categoryColor: string | null;
+  categoryIcon: string | null;
+  primaryAmount: number;
+}
+
+export interface CreateTransactionInput {
+  type: TransactionType;
+  amount: number;
+  walletId: number;
+  destinationWalletId?: number | null;
+  destinationAmount?: number | null;
+  categoryId?: number | null;
+  occurredAt: string;
+  note?: string;
+  tags?: string[];
+  recurringId?: number | null;
+}
+
+export interface UpdateTransactionInput extends CreateTransactionInput {
+  id: number;
+}
+
+export interface TransactionFilter {
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  type?: TransactionType | 'all';
+  categoryId?: number | 'all';
+  walletId?: number | 'all';
+  tag?: string | 'all';
+  sortBy?: 'occurredAt' | 'amount';
+  sortDir?: 'asc' | 'desc';
+  limit?: number;
+}
+
+export interface Budget {
+  id: number;
+  month: string; // YYYY-MM
+  categoryId: number | null; // null = overall monthly budget
+  limitAmount: number; // in primary currency
+}
+
+export interface BudgetStatus extends Budget {
+  categoryName: string | null;
+  categoryColor: string | null;
+  spentAmount: number; // in primary currency
+  percentage: number;
+  alertLevel: BudgetAlertLevel;
+}
+
+export interface UpsertBudgetInput {
+  month: string;
+  categoryId: number | null;
+  limitAmount: number;
+}
+
+export interface RecurringRule {
+  id: number;
+  type: TransactionType;
+  amount: number;
+  walletId: number;
+  destinationWalletId: number | null;
+  destinationAmount: number | null;
+  categoryId: number | null;
+  note: string;
+  tags: string[];
+  frequency: RecurringFrequency;
+  nextDueDate: string; // YYYY-MM-DD
+  timeOfDay: string; // HH:mm
+  isActive: boolean;
+  walletName?: string;
+  destinationWalletName?: string | null;
+  categoryName?: string | null;
+}
+
+export interface CreateRecurringRuleInput {
+  type: TransactionType;
+  amount: number;
+  walletId: number;
+  destinationWalletId?: number | null;
+  destinationAmount?: number | null;
+  categoryId?: number | null;
+  note?: string;
+  tags?: string[];
+  frequency: RecurringFrequency;
+  nextDueDate: string;
+  timeOfDay?: string;
+}
+
+export interface UpdateRecurringRuleInput extends CreateRecurringRuleInput {
+  id: number;
+  isActive: boolean;
+}
+
+export interface PendingRecurring {
+  id: number;
+  ruleId: number;
+  dueDate: string;
+  status: 'pending' | 'approved' | 'skipped';
+  snapshot: {
+    type: TransactionType;
+    amount: number;
+    walletId: number;
+    walletName: string;
+    walletCurrency: string;
+    destinationWalletId: number | null;
+    destinationWalletName: string | null;
+    destinationAmount: number | null;
+    categoryId: number | null;
+    categoryName: string | null;
+    note: string;
+    tags: string[];
+    frequency: RecurringFrequency;
+    timeOfDay: string;
+  };
+}
+
+export interface DashboardQuery {
+  preset: PeriodPreset;
+  dateFrom?: string;
+  dateTo?: string;
+  chartKind?: CategoryKind;
+}
+
+export interface CategoryBreakdownItem {
+  categoryId: number | null;
+  categoryName: string;
+  color: string;
+  totalPrimary: number;
+  percentage: number;
+}
+
+export interface TrendPoint {
+  bucket: string;
+  label: string;
+  incomePrimary: number;
+  expensePrimary: number;
+}
+
+export interface TagStatItem {
+  tag: string;
+  expensePrimary: number;
+  incomePrimary: number;
+  count: number;
+}
+
+export interface DashboardSummary {
+  dateFrom: string;
+  dateTo: string;
+  totalBalancePrimary: number;
+  totalIncomePrimary: number;
+  totalExpensePrimary: number;
+  netPrimary: number;
+  wallets: Wallet[];
+  categoryBreakdown: CategoryBreakdownItem[];
+  trend: TrendPoint[];
+  tagStats: TagStatItem[];
+  recentTransactions: TransactionWithDetails[];
+}
+
+export interface AppSettings {
+  language: Language;
+  primaryCurrency: string;
+  theme: ThemeMode;
+  pinEnabled: boolean;
+}
+
+export interface SuggestionResult {
+  categoryId: number | null;
+  tags: string[];
+}
+
+export interface ImportMapping {
+  occurredAt: string;
+  type: string;
+  amount: string;
+  walletName: string;
+  destinationWalletName?: string;
+  destinationAmount?: string;
+  categoryName?: string;
+  note?: string;
+  tags?: string;
+}
+
+export interface ParsedSpreadsheet {
+  headers: string[];
+  rows: Record<string, string>[];
+}
+
+export interface ImportPreviewRow {
+  rowNumber: number;
+  valid: boolean;
+  error: string | null;
+  parsed: {
+    occurredAt: string;
+    type: TransactionType;
+    amount: number;
+    walletName: string;
+    destinationWalletName: string | null;
+    destinationAmount: number | null;
+    categoryName: string | null;
+    note: string;
+    tags: string[];
+  } | null;
+}
+
+export interface ImportCommitResult {
+  importedCount: number;
+  skippedCount: number;
+}
+
+export interface PinEnableResult {
+  recoveryCode: string;
+}
+
+export interface DeleteResult {
+  action: 'deleted' | 'must_archive';
+}
+
+export interface MonkeApi {
+  settings: {
+    get: () => Promise<AppSettings>;
+    update: (patch: Partial<Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme'>>) => Promise<AppSettings>;
+  };
+  pin: {
+    isLocked: () => Promise<boolean>;
+    verify: (pin: string) => Promise<boolean>;
+    enable: (pin: string) => Promise<PinEnableResult>;
+    disable: (currentPin: string) => Promise<boolean>;
+    resetWithRecovery: (recoveryCode: string, newPin: string) => Promise<boolean>;
+    factoryReset: () => Promise<void>;
+  };
+  wallets: {
+    list: (includeArchived?: boolean) => Promise<Wallet[]>;
+    create: (input: CreateWalletInput) => Promise<Wallet>;
+    update: (input: UpdateWalletInput) => Promise<Wallet>;
+    archive: (id: number, archived: boolean) => Promise<Wallet>;
+    remove: (id: number) => Promise<DeleteResult>;
+  };
+  categories: {
+    list: (includeArchived?: boolean) => Promise<Category[]>;
+    create: (input: CreateCategoryInput) => Promise<Category>;
+    update: (input: UpdateCategoryInput) => Promise<Category>;
+    archive: (id: number, archived: boolean) => Promise<Category>;
+    remove: (id: number) => Promise<DeleteResult>;
+  };
+  transactions: {
+    list: (filter?: TransactionFilter) => Promise<TransactionWithDetails[]>;
+    listTags: () => Promise<string[]>;
+    create: (input: CreateTransactionInput) => Promise<TransactionWithDetails>;
+    update: (input: UpdateTransactionInput) => Promise<TransactionWithDetails>;
+    duplicate: (id: number) => Promise<TransactionWithDetails>;
+    remove: (id: number) => Promise<void>;
+    suggest: (note: string, type: CategoryKind) => Promise<SuggestionResult>;
+  };
+  budgets: {
+    listStatuses: (month: string) => Promise<BudgetStatus[]>;
+    upsert: (input: UpsertBudgetInput) => Promise<Budget>;
+    remove: (id: number) => Promise<void>;
+  };
+  recurring: {
+    listRules: () => Promise<RecurringRule[]>;
+    createRule: (input: CreateRecurringRuleInput) => Promise<RecurringRule>;
+    updateRule: (input: UpdateRecurringRuleInput) => Promise<RecurringRule>;
+    removeRule: (id: number) => Promise<void>;
+    syncDue: () => Promise<PendingRecurring[]>;
+    listPending: () => Promise<PendingRecurring[]>;
+    approvePending: (id: number) => Promise<TransactionWithDetails>;
+    skipPending: (id: number) => Promise<void>;
+  };
+  dashboard: {
+    getSummary: (query: DashboardQuery) => Promise<DashboardSummary>;
+  };
+  importExport: {
+    exportTransactions: (format: 'csv' | 'xlsx', filter?: TransactionFilter) => Promise<{ canceled: boolean; filePath?: string; count?: number }>;
+    downloadTemplate: (format: 'csv' | 'xlsx') => Promise<{ canceled: boolean; filePath?: string }>;
+    pickAndParseSpreadsheet: () => Promise<{ canceled: boolean; fileName?: string; data?: ParsedSpreadsheet }>;
+    previewImport: (rows: Record<string, string>[], mapping: ImportMapping) => Promise<ImportPreviewRow[]>;
+    commitImport: (rows: Record<string, string>[], mapping: ImportMapping) => Promise<ImportCommitResult>;
+  };
+  backup: {
+    exportJson: () => Promise<{ canceled: boolean; filePath?: string }>;
+    importJson: () => Promise<{ canceled: boolean; restored?: boolean; error?: string }>;
+    exportDb: () => Promise<{ canceled: boolean; filePath?: string }>;
+  };
+}
+

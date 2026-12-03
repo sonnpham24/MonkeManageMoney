@@ -1,0 +1,142 @@
+import { DatabaseSync } from 'node:sqlite';
+import { seedInitialData } from './seed';
+
+export type Db = DatabaseSync;
+
+export function openDatabase(dbPath: string): Db {
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA foreign_keys = ON;');
+  if (dbPath !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL;');
+  }
+  runMigrations(db);
+  seedInitialData(db);
+  return db;
+}
+
+const txDepthMap = new WeakMap<Db, number>();
+
+export function runInTransaction<T>(db: Db, fn: () => T): T {
+  const depth = txDepthMap.get(db) ?? 0;
+  if (depth === 0) {
+    db.exec('BEGIN IMMEDIATE;');
+  } else {
+    db.exec(`SAVEPOINT sp_${depth};`);
+  }
+  txDepthMap.set(db, depth + 1);
+
+  try {
+    const result = fn();
+    if (depth === 0) {
+      db.exec('COMMIT;');
+    } else {
+      db.exec(`RELEASE SAVEPOINT sp_${depth};`);
+    }
+    return result;
+  } catch (err) {
+    try {
+      if (depth === 0) {
+        db.exec('ROLLBACK;');
+      } else {
+        db.exec(`ROLLBACK TO SAVEPOINT sp_${depth};`);
+        db.exec(`RELEASE SAVEPOINT sp_${depth};`);
+      }
+    } catch {
+      // ignore rollback failure if already rolled back
+    }
+    throw err;
+  } finally {
+    txDepthMap.set(db, depth);
+  }
+}
+
+export function runMigrations(db: Db): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS wallets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'cash',
+      currency TEXT NOT NULL DEFAULT 'VND',
+      exchange_rate REAL NOT NULL DEFAULT 1,
+      initial_balance REAL NOT NULL DEFAULT 0,
+      current_balance REAL NOT NULL DEFAULT 0,
+      is_archived INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('income', 'expense')),
+      icon TEXT NOT NULL DEFAULT 'Tag',
+      color TEXT NOT NULL DEFAULT '#64748b',
+      is_default INTEGER NOT NULL DEFAULT 0,
+      is_archived INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS transactions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      type TEXT NOT NULL CHECK(type IN ('income', 'expense', 'transfer')),
+      amount REAL NOT NULL CHECK(amount > 0),
+      wallet_id INTEGER NOT NULL REFERENCES wallets(id),
+      destination_wallet_id INTEGER REFERENCES wallets(id),
+      destination_amount REAL,
+      category_id INTEGER REFERENCES categories(id),
+      occurred_at TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      recurring_id INTEGER,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_tx_occurred_at ON transactions(occurred_at);
+    CREATE INDEX IF NOT EXISTS idx_tx_wallet_id ON transactions(wallet_id);
+    CREATE INDEX IF NOT EXISTS idx_tx_dest_wallet_id ON transactions(destination_wallet_id);
+    CREATE INDEX IF NOT EXISTS idx_tx_category_id ON transactions(category_id);
+
+    CREATE TABLE IF NOT EXISTS budgets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      month TEXT NOT NULL,
+      category_id INTEGER REFERENCES categories(id),
+      limit_amount REAL NOT NULL CHECK(limit_amount > 0)
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_budgets_overall_month
+      ON budgets(month) WHERE category_id IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_budgets_cat_month
+      ON budgets(month, category_id) WHERE category_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS recurring_rules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      type TEXT NOT NULL CHECK(type IN ('income', 'expense', 'transfer')),
+      amount REAL NOT NULL CHECK(amount > 0),
+      wallet_id INTEGER NOT NULL REFERENCES wallets(id),
+      destination_wallet_id INTEGER REFERENCES wallets(id),
+      destination_amount REAL,
+      category_id INTEGER REFERENCES categories(id),
+      note TEXT NOT NULL DEFAULT '',
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      frequency TEXT NOT NULL CHECK(frequency IN ('daily', 'weekly', 'monthly', 'yearly')),
+      next_due_date TEXT NOT NULL,
+      time_of_day TEXT NOT NULL DEFAULT '09:00',
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS pending_recurring (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      rule_id INTEGER NOT NULL REFERENCES recurring_rules(id) ON DELETE CASCADE,
+      due_date TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'skipped')) DEFAULT 'pending',
+      snapshot_json TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_rule_due
+      ON pending_recurring(rule_id, due_date);
+  `);
+}

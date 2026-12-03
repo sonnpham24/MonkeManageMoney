@@ -6,3 +6,13 @@ WORKING_GUIDE.md
 .caveman.json
 .taste-skill/
 
+# Node, build, Electron, and local database artifacts
+node_modules/
+dist/
+dist-electron/
+release/
+*.db
+*.db-shm
+*.db-wal
+
+
