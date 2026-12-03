@@ -191,7 +191,7 @@ export function BudgetsPage() {
                 {isEditingCard && (
                   <div className="pt-1">
                     <label className="block text-[11px] font-medium text-stone-500 mb-1">
-                      {dict.budgets.limitAmount} ({dict.common.autoSaved})
+                      {dict.budgets.limitAmount}
                     </label>
                     <QuickAmountInput
                       value={inlineLimit}

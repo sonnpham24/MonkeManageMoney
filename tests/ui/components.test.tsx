@@ -1,6 +1,6 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QuickAmountInput } from '../../src/renderer/components/QuickAmountInput';
 import { AppProvider } from '../../src/renderer/context/AppContext';
 import { TransactionModal } from '../../src/renderer/components/TransactionModal';
@@ -11,6 +11,7 @@ import { Sidebar } from '../../src/renderer/components/Sidebar';
 import { WalletsPage } from '../../src/renderer/pages/WalletsPage';
 import { DashboardPage } from '../../src/renderer/pages/DashboardPage';
 import { SettingsPage } from '../../src/renderer/pages/SettingsPage';
+import { UpdateModal } from '../../src/renderer/components/UpdateModal';
 import type { MonkeApi } from '../../src/shared/types';
 
 function createMockApi(overrides?: Partial<MonkeApi>): MonkeApi {
@@ -137,6 +138,27 @@ function createMockApi(overrides?: Partial<MonkeApi>): MonkeApi {
       exportJson: vi.fn(),
       importJson: vi.fn(),
       exportDb: vi.fn(),
+    },
+    updater: {
+      getState: vi.fn().mockResolvedValue({
+        status: 'idle',
+        currentVersion: '1.0.0',
+        availableVersion: null,
+        releaseNotes: null,
+        downloadPercent: 0,
+        errorMessage: null,
+      }),
+      checkForUpdates: vi.fn().mockResolvedValue({
+        status: 'not-available',
+        currentVersion: '1.0.0',
+        availableVersion: null,
+        releaseNotes: null,
+        downloadPercent: 0,
+        errorMessage: null,
+      }),
+      downloadUpdate: vi.fn().mockResolvedValue(undefined),
+      installUpdate: vi.fn().mockResolvedValue(undefined),
+      onStateChange: vi.fn().mockReturnValue(() => {}),
     },
     ...overrides,
   };
@@ -593,5 +615,82 @@ describe('UI Components', () => {
     await waitFor(() => {
       expect(resetSpy).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('SettingsPage checks updates and UpdateModal prompts user before downloading and installing', async () => {
+    const checkSpy = vi.fn().mockResolvedValue({
+      status: 'available',
+      currentVersion: '1.0.0',
+      availableVersion: '1.0.1',
+      releaseNotes: 'Fix bugs',
+      downloadPercent: 0,
+      errorMessage: null,
+    });
+    const downloadSpy = vi.fn().mockResolvedValue(undefined);
+    const installSpy = vi.fn().mockResolvedValue(undefined);
+    let listener: ((s: any) => void) | null = null;
+
+    window.api = createMockApi({
+      updater: {
+        getState: vi.fn().mockResolvedValue({
+          status: 'idle',
+          currentVersion: '1.0.0',
+          availableVersion: null,
+          releaseNotes: null,
+          downloadPercent: 0,
+          errorMessage: null,
+        }),
+        checkForUpdates: checkSpy,
+        downloadUpdate: downloadSpy,
+        installUpdate: installSpy,
+        onStateChange: vi.fn((cb) => {
+          listener = cb;
+          return () => {};
+        }),
+      },
+    });
+
+    render(
+      <AppProvider>
+        <SettingsPage />
+        <UpdateModal />
+      </AppProvider>,
+    );
+
+    const checkBtn = await screen.findByRole('button', { name: 'Kiểm tra cập nhật' });
+    fireEvent.click(checkBtn);
+    await waitFor(() => expect(checkSpy).toHaveBeenCalledTimes(1));
+
+    // Simulate main process emitting available -> modal asks confirmation
+    act(() => {
+      listener?.({
+        status: 'available',
+        currentVersion: '1.0.0',
+        availableVersion: '1.0.1',
+        releaseNotes: 'Fix bugs',
+        downloadPercent: 0,
+        errorMessage: null,
+      });
+    });
+
+    const downloadBtns = await screen.findAllByRole('button', { name: 'Tải bản cập nhật' });
+    fireEvent.click(downloadBtns[downloadBtns.length - 1]);
+    await waitFor(() => expect(downloadSpy).toHaveBeenCalledTimes(1));
+
+    // Simulate downloaded -> modal asks confirmation to restart & install
+    act(() => {
+      listener?.({
+        status: 'downloaded',
+        currentVersion: '1.0.0',
+        availableVersion: '1.0.1',
+        releaseNotes: 'Fix bugs',
+        downloadPercent: 100,
+        errorMessage: null,
+      });
+    });
+
+    const installBtns = await screen.findAllByRole('button', { name: 'Khởi động lại & Cài đặt' });
+    fireEvent.click(installBtns[installBtns.length - 1]);
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1));
   });
 });

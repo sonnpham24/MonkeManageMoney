@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Archive, ArchiveRestore, Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Check, Info, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { QuickAmountInput } from '../components/QuickAmountInput';
 import { SUPPORTED_CURRENCIES, formatMoney, toPrimaryCurrency } from '../../shared/currency';
@@ -287,10 +287,6 @@ export function WalletsPage() {
                   </div>
                 )}
               </div>
-
-              {hasTx && !w.isArchived && (
-                <p className="text-[11px] text-stone-400">{dict.wallets.archiveReason}</p>
-              )}
             </div>
           );
         })}
@@ -358,8 +354,11 @@ export function WalletsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium mb-1">
-                  {dict.wallets.exchangeRate}
+                <label className="flex items-center gap-1.5 text-xs font-medium mb-1">
+                  <span>{dict.wallets.exchangeRate}</span>
+                  <span title={dict.wallets.exchangeRateHint} className="text-stone-400 cursor-help">
+                    <Info className="h-3.5 w-3.5" />
+                  </span>
                 </label>
                 <input
                   type="number"
@@ -368,9 +367,9 @@ export function WalletsPage() {
                   required
                   value={exchangeRate}
                   onChange={(e) => setExchangeRate(e.target.value)}
+                  title={dict.wallets.exchangeRateHint}
                   className="w-full rounded-lg border border-stone-300 dark:border-[#342C26] bg-white dark:bg-[#14110F] px-3 py-2 text-sm tabular-nums"
                 />
-                <p className="text-[11px] text-stone-400 mt-1">{dict.wallets.exchangeRateHint}</p>
               </div>
 
               <div>

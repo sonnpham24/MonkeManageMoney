@@ -1,12 +1,25 @@
 import path from 'node:path';
 import { app, BrowserWindow } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import { openDatabase, type Db } from './db/database';
 import { registerIpcHandlers } from './ipc/registerHandlers';
-
 import { getSettings } from './repositories/settingsRepo';
+import { UpdaterService } from './services/updaterService';
 
 let mainWindow: BrowserWindow | null = null;
 let db: Db | null = null;
+let updater: UpdaterService | null = null;
+
+function closeDbSafely(): void {
+  if (db) {
+    try {
+      db.close();
+    } catch {
+      // ignore close error
+    }
+    db = null;
+  }
+}
 
 function createMainWindow(): void {
   const savedTheme = db ? getSettings(db).theme : 'light';
@@ -48,6 +61,12 @@ function createMainWindow(): void {
         app.exit(1);
       }
     });
+  } else if (app.isPackaged) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      setTimeout(() => {
+        void updater?.checkForUpdates(true);
+      }, 2000);
+    });
   }
 
   mainWindow.on('closed', () => {
@@ -58,7 +77,18 @@ function createMainWindow(): void {
 app.whenReady().then(() => {
   const dbPath = path.join(app.getPath('userData'), 'monke-money.db');
   db = openDatabase(dbPath);
-  registerIpcHandlers(db, dbPath, () => mainWindow);
+  updater = new UpdaterService({
+    autoUpdater,
+    isPackaged: app.isPackaged,
+    currentVersion: app.getVersion(),
+    onBeforeInstall: closeDbSafely,
+    onStateChange: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('updater:state', state);
+      }
+    },
+  });
+  registerIpcHandlers(db, dbPath, () => mainWindow, updater);
   createMainWindow();
 
   app.on('activate', () => {
@@ -69,16 +99,8 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  if (db) {
-    try {
-      db.close();
-    } catch {
-      // ignore close error
-    }
-    db = null;
-  }
+  closeDbSafely();
   if (process.platform !== 'darwin') {
     app.quit();
   }
 });
-

@@ -1,11 +1,20 @@
 import React, { useState } from 'react';
-import { Keyboard, Lock, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Download, Info, Keyboard, Lock, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SUPPORTED_CURRENCIES } from '../../shared/currency';
 import type { Language, ThemeMode } from '../../shared/types';
 
 export function SettingsPage() {
-  const { dict, settings, updateAppSettings, refreshAll, factoryResetApp, notify } = useApp();
+  const {
+    dict,
+    settings,
+    updateAppSettings,
+    refreshAll,
+    factoryResetApp,
+    updaterState,
+    reopenUpdateModal,
+    notify,
+  } = useApp();
 
   const [pinModal, setPinModal] = useState<'enable' | 'disable' | null>(null);
   const [pinInput, setPinInput] = useState('');
@@ -157,6 +166,72 @@ export function SettingsPage() {
         )}
       </div>
 
+      {/* Version & Updates */}
+      <div className="rounded-2xl border border-[#EAE2D7] dark:border-[#2A231F] bg-white dark:bg-[#1C1815] p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-10 rounded-xl bg-[#F7EFE5] dark:bg-[#2C211B] text-[#C85A32] flex items-center justify-center">
+            <RefreshCw
+              className={`h-5 w-5 ${updaterState.status === 'checking' ? 'animate-spin' : ''}`}
+            />
+          </div>
+          <div>
+            <div className="text-sm font-bold text-stone-900 dark:text-stone-100">
+              {dict.updater.title}
+            </div>
+            <div className="text-xs text-stone-500 dark:text-stone-400">
+              {dict.updater.currentVersion}: <strong>v{updaterState.currentVersion}</strong>
+              {updaterState.status === 'not-available' && ` • ${dict.updater.upToDate}`}
+              {updaterState.status === 'not-packaged' && ` • ${dict.updater.notPackaged}`}
+              {updaterState.status === 'available' &&
+                ` • ${dict.updater.availableTitle}: v${updaterState.availableVersion}`}
+              {updaterState.status === 'downloading' &&
+                ` • ${dict.updater.downloading} (${updaterState.downloadPercent}%)`}
+              {updaterState.status === 'downloaded' && ` • ${dict.updater.downloadedTitle}`}
+              {updaterState.status === 'error' &&
+                updaterState.errorMessage &&
+                ` • ${dict.updater.errorPrefix}: ${updaterState.errorMessage}`}
+            </div>
+          </div>
+        </div>
+
+        {updaterState.status === 'available' ? (
+          <button
+            type="button"
+            onClick={() => {
+              reopenUpdateModal();
+              void window.api.updater.downloadUpdate();
+            }}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#C85A32] hover:bg-[#B24B26] px-4 py-2 text-sm font-semibold text-white"
+          >
+            <Download className="h-4 w-4" />
+            <span>{dict.updater.downloadBtn}</span>
+          </button>
+        ) : updaterState.status === 'downloaded' ? (
+          <button
+            type="button"
+            onClick={() => void window.api.updater.installUpdate()}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#C85A32] hover:bg-[#B24B26] px-4 py-2 text-sm font-semibold text-white"
+          >
+            <RefreshCw className="h-4 w-4" />
+            <span>{dict.updater.restartInstallBtn}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={updaterState.status === 'checking' || updaterState.status === 'downloading'}
+            onClick={async () => {
+              const st = await window.api.updater.checkForUpdates();
+              if (st.status === 'available' || st.status === 'downloaded') {
+                reopenUpdateModal();
+              }
+            }}
+            className="rounded-xl border border-stone-300 dark:border-[#342C26] hover:bg-stone-50 dark:hover:bg-[#26201C] disabled:opacity-50 px-4 py-2 text-sm font-semibold"
+          >
+            {updaterState.status === 'checking' ? dict.updater.checking : dict.updater.checkBtn}
+          </button>
+        )}
+      </div>
+
       {/* Keyboard Shortcuts */}
       <div className="rounded-2xl border border-[#EAE2D7] dark:border-[#2A231F] bg-white dark:bg-[#1C1815] p-5 space-y-3">
         <div className="flex items-center gap-2 text-sm font-bold">
@@ -191,17 +266,21 @@ export function SettingsPage() {
           <div className="h-10 w-10 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
             <RotateCcw className="h-5 w-5" />
           </div>
-          <div>
-            <div className="text-sm font-bold text-rose-900 dark:text-rose-200">
+          <div className="flex items-center gap-1.5">
+            <span className="text-sm font-bold text-rose-900 dark:text-rose-200">
               {dict.settings.resetDataTitle}
-            </div>
-            <div className="text-xs text-rose-700/80 dark:text-rose-300/80 mt-0.5">
-              {dict.settings.resetDataDesc}
-            </div>
+            </span>
+            <span
+              title={dict.settings.resetDataDesc}
+              className="text-rose-600/80 dark:text-rose-300/80 cursor-help"
+            >
+              <Info className="h-3.5 w-3.5" />
+            </span>
           </div>
         </div>
         <button
           type="button"
+          title={dict.settings.resetDataDesc}
           onClick={() => setConfirmResetOpen(true)}
           className="rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-2 text-sm font-semibold text-white shrink-0"
         >

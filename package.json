@@ -10,7 +10,10 @@
     "build": "npm run build:renderer && npm run build:main",
     "start": "npm run build && node scripts/launch-electron.cjs",
     "pack": "npm run build && electron-builder --dir",
-    "dist:win": "npm run build && electron-builder --win",
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "release:patch": "npm version patch && git push --follow-tags",
+    "release:minor": "npm version minor && git push --follow-tags",
+    "release:major": "npm version major && git push --follow-tags",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
@@ -27,15 +30,44 @@
       "build/icon.png",
       "build/icon.ico"
     ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "sonnpham24",
+        "repo": "MonkeManageMoney"
+      }
+    ],
     "win": {
       "icon": "build/icon.ico",
       "target": [
-        "nsis",
-        "portable"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "MonkeManageMoney",
+      "artifactName": "MonkeManageMoney-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "MonkeManageMoney-Portable-${version}.${ext}"
     }
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
@@ -58,4 +90,3 @@
     "vitest": "^3.2.1"
   }
 }
-

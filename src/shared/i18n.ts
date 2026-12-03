@@ -203,6 +203,23 @@ export interface I18nDict {
     resetConfirmMsg: string;
     resetSuccess: string;
   };
+  updater: {
+    title: string;
+    currentVersion: string;
+    checkBtn: string;
+    checking: string;
+    upToDate: string;
+    availableTitle: string;
+    availableMsg: string;
+    downloadBtn: string;
+    laterBtn: string;
+    downloading: string;
+    downloadedTitle: string;
+    downloadedMsg: string;
+    restartInstallBtn: string;
+    notPackaged: string;
+    errorPrefix: string;
+  };
   pinLock: {
     title: string;
     subtitle: string;
@@ -423,6 +440,23 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       resetConfirmMsg: 'Thao tác này không thể hoàn tác. Toàn bộ dữ liệu hiện tại sẽ bị xóa và app quay về trạng thái mặc định ban đầu.',
       resetSuccess: 'Đã đưa ứng dụng về trạng thái ban đầu',
     },
+    updater: {
+      title: 'Phiên bản & Cập nhật',
+      currentVersion: 'Phiên bản hiện tại',
+      checkBtn: 'Kiểm tra cập nhật',
+      checking: 'Đang kiểm tra...',
+      upToDate: 'Bạn đang dùng phiên bản mới nhất',
+      availableTitle: 'Có phiên bản mới',
+      availableMsg: 'Đã có bản cập nhật mới trên GitHub Releases. Bạn có muốn tải về ngay không?',
+      downloadBtn: 'Tải bản cập nhật',
+      laterBtn: 'Để sau',
+      downloading: 'Đang tải bản cập nhật...',
+      downloadedTitle: 'Sẵn sàng cài đặt',
+      downloadedMsg: 'Bản cập nhật đã tải xong. Khởi động lại ứng dụng để cài đặt (dữ liệu của bạn được giữ nguyên).',
+      restartInstallBtn: 'Khởi động lại & Cài đặt',
+      notPackaged: 'Chỉ khả dụng trên bản cài đặt .exe đã đóng gói',
+      errorPrefix: 'Lỗi kiểm tra cập nhật',
+    },
     pinLock: {
       title: 'Ứng dụng đang được khóa',
       subtitle: 'Nhập mã PIN cá nhân để tiếp tục',
@@ -640,6 +674,23 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       resetConfirmTitle: 'Confirm deleting all data?',
       resetConfirmMsg: 'This cannot be undone. All current data will be erased and the app will return to its initial default state.',
       resetSuccess: 'Application reset to initial state',
+    },
+    updater: {
+      title: 'Version & Updates',
+      currentVersion: 'Current version',
+      checkBtn: 'Check for updates',
+      checking: 'Checking...',
+      upToDate: 'You are on the latest version',
+      availableTitle: 'Update Available',
+      availableMsg: 'A new version is available on GitHub Releases. Would you like to download it now?',
+      downloadBtn: 'Download Update',
+      laterBtn: 'Later',
+      downloading: 'Downloading update...',
+      downloadedTitle: 'Ready to Install',
+      downloadedMsg: 'Update downloaded. Restart the app to install (your data is preserved).',
+      restartInstallBtn: 'Restart & Install',
+      notPackaged: 'Only available in packaged .exe builds',
+      errorPrefix: 'Update check failed',
     },
     pinLock: {
       title: 'Application Locked',

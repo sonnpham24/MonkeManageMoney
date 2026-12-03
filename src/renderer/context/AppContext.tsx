@@ -5,6 +5,7 @@ import type {
   Category,
   PendingRecurring,
   TransactionWithDetails,
+  UpdaterState,
   Wallet,
 } from '../../shared/types';
 
@@ -50,6 +51,10 @@ interface AppContextValue {
   notify: (text: string, kind?: 'success' | 'error' | 'info') => void;
   dataVersion: number;
   bumpDataVersion: () => void;
+  updaterState: UpdaterState;
+  updateModalDismissed: boolean;
+  dismissUpdateModal: () => void;
+  reopenUpdateModal: () => void;
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -57,6 +62,15 @@ const DEFAULT_SETTINGS: AppSettings = {
   primaryCurrency: 'VND',
   theme: 'light',
   pinEnabled: false,
+};
+
+const DEFAULT_UPDATER_STATE: UpdaterState = {
+  status: 'idle',
+  currentVersion: '1.0.0',
+  availableVersion: null,
+  releaseNotes: null,
+  downloadPercent: 0,
+  errorMessage: null,
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -72,6 +86,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [activePage, setActivePage] = useState<NavPage>('dashboard');
   const [dataVersion, setDataVersion] = useState<number>(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [updaterState, setUpdaterState] = useState<UpdaterState>(DEFAULT_UPDATER_STATE);
+  const [updateModalDismissed, setUpdateModalDismissed] = useState<boolean>(false);
   const [txModalState, setTxModalState] = useState<{
     open: boolean;
     editing: TransactionWithDetails | null;
@@ -134,6 +150,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       mounted = false;
     };
   }, [refreshAll]);
+
+  useEffect(() => {
+    if (!window.api?.updater) return;
+    let mounted = true;
+    void window.api.updater.getState().then((st) => {
+      if (mounted && st) setUpdaterState(st);
+    });
+    const unsub = window.api.updater.onStateChange((st) => {
+      setUpdaterState(st);
+      if (st.status === 'available' || st.status === 'downloaded') {
+        setUpdateModalDismissed(false);
+      }
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
 
   const updateAppSettings = useCallback(
     async (patch: Partial<Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme'>>) => {
@@ -221,6 +255,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notify,
     dataVersion,
     bumpDataVersion,
+    updaterState,
+    updateModalDismissed,
+    dismissUpdateModal: () => setUpdateModalDismissed(true),
+    reopenUpdateModal: () => setUpdateModalDismissed(false),
   };
 
   return (

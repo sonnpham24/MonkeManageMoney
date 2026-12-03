@@ -69,6 +69,21 @@ const api: MonkeApi = {
     importJson: () => ipcRenderer.invoke('backup:importJson'),
     exportDb: () => ipcRenderer.invoke('backup:exportDb'),
   },
+  updater: {
+    getState: () => ipcRenderer.invoke('updater:getState'),
+    checkForUpdates: () => ipcRenderer.invoke('updater:checkForUpdates'),
+    downloadUpdate: () => ipcRenderer.invoke('updater:downloadUpdate'),
+    installUpdate: () => ipcRenderer.invoke('updater:installUpdate'),
+    onStateChange: (cb) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: Parameters<typeof cb>[0]) => {
+        cb(state);
+      };
+      ipcRenderer.on('updater:state', listener);
+      return () => {
+        ipcRenderer.removeListener('updater:state', listener);
+      };
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld('api', api);

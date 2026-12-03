@@ -54,9 +54,6 @@ export function PinLockScreen() {
           <h1 className="text-xl font-bold text-stone-900 dark:text-stone-100">
             {recoveryMode ? dict.pinLock.recoveryTitle : dict.pinLock.title}
           </h1>
-          <p className="text-sm text-stone-500 dark:text-stone-400 mt-1">
-            {dict.pinLock.subtitle}
-          </p>
         </div>
 
         {!recoveryMode ? (

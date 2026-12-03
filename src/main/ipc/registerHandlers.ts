@@ -59,6 +59,7 @@ import {
   exportSqliteBackupFile,
   importJsonBackupString,
 } from '../services/backupService';
+import type { UpdaterService } from '../services/updaterService';
 import type {
   CategoryKind,
   CreateCategoryInput,
@@ -79,6 +80,7 @@ export function registerIpcHandlers(
   db: Db,
   dbPath: string,
   getWindow: () => BrowserWindow | null,
+  updater?: UpdaterService,
 ): void {
   let sessionUnlocked = !isPinEnabled(db);
 
@@ -365,6 +367,26 @@ export function registerIpcHandlers(
     if (res.canceled || !res.filePath) return { canceled: true };
     exportSqliteBackupFile(db, dbPath, res.filePath);
     return { canceled: false, filePath: res.filePath };
+  });
+
+  // Updater
+  ipcMain.handle('updater:getState', () => {
+    if (!updater) {
+      return {
+        status: 'not-packaged',
+        currentVersion: app.getVersion(),
+        availableVersion: null,
+        releaseNotes: null,
+        downloadPercent: 0,
+        errorMessage: null,
+      };
+    }
+    return updater.getState();
+  });
+  ipcMain.handle('updater:checkForUpdates', () => updater?.checkForUpdates(false));
+  ipcMain.handle('updater:downloadUpdate', () => updater?.downloadUpdate());
+  ipcMain.handle('updater:installUpdate', () => {
+    updater?.installUpdate();
   });
 }
 

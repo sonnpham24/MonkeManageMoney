@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Sidebar } from './components/Sidebar';
 import { PinLockScreen } from './components/PinLockScreen';
 import { TransactionModal } from './components/TransactionModal';
+import { UpdateModal } from './components/UpdateModal';
 import { MonkeLogoMark } from './components/MonkeBrand';
 import { DashboardPage } from './pages/DashboardPage';
 import { TransactionsPage } from './pages/TransactionsPage';
@@ -75,6 +76,7 @@ function AppShell() {
         </div>
       </main>
       <TransactionModal />
+      <UpdateModal />
     </div>
   );
 }

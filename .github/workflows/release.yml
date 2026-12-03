@@ -1,0 +1,50 @@
+name: Release Windows Desktop App
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Sync GitHub publish owner/repo if placeholder
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          if ($pkg.build.publish[0].owner -eq 'YOUR_GITHUB_USERNAME') {
+            $pkg.build.publish[0].owner = '${{ github.repository_owner }}'
+            $pkg.build.publish[0].repo = '${{ github.event.repository.name }}'
+            $pkg | ConvertTo-Json -Depth 10 | Set-Content package.json -Encoding UTF8
+          }
+
+      - name: Build & publish Windows installers to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm run build
+          npx electron-builder --win --publish always
+

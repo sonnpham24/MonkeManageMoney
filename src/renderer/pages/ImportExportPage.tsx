@@ -47,6 +47,7 @@ export function ImportExportPage() {
   const [parsed, setParsed] = useState<{ fileName: string; data: ParsedSpreadsheet } | null>(null);
   const [mapping, setMapping] = useState<ImportMapping | null>(null);
   const [preview, setPreview] = useState<ImportPreviewRow[] | null>(null);
+  const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
 
   const handleExport = async (format: 'csv' | 'xlsx') => {
     const res = await window.api.importExport.exportTransactions(format);
@@ -295,9 +296,6 @@ export function ImportExportPage() {
           <Database className="h-4 w-4 text-slate-600 dark:text-slate-300" />
           <span>{dict.importExport.backupSection}</span>
         </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          {dict.importExport.backupWarning}
-        </p>
         <div className="flex flex-wrap gap-3">
           <button
             type="button"
@@ -308,7 +306,8 @@ export function ImportExportPage() {
           </button>
           <button
             type="button"
-            onClick={() => void handleImportJson()}
+            title={dict.importExport.backupWarning}
+            onClick={() => setConfirmRestoreOpen(true)}
             className="rounded-xl border border-amber-500 text-amber-700 dark:text-amber-300 px-4 py-2 text-sm font-medium hover:bg-amber-50 dark:hover:bg-amber-950/30"
           >
             {dict.importExport.importBackupJson}
@@ -322,6 +321,38 @@ export function ImportExportPage() {
           </button>
         </div>
       </div>
+
+      {confirmRestoreOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 backdrop-blur-xs p-4">
+          <div className="monke-modal-enter w-full max-w-md rounded-2xl border border-[#EAE2D7] dark:border-[#2A231F] bg-white dark:bg-[#1C1815] p-6 shadow-xl space-y-4">
+            <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
+              {dict.importExport.importBackupJson}
+            </h2>
+            <p className="text-sm text-stone-600 dark:text-stone-300">
+              {dict.importExport.backupWarning}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmRestoreOpen(false)}
+                className="rounded-xl border border-stone-300 dark:border-[#342C26] px-4 py-2 text-sm"
+              >
+                {dict.common.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setConfirmRestoreOpen(false);
+                  await handleImportJson();
+                }}
+                className="rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2 text-sm font-semibold text-white"
+              >
+                {dict.common.confirm}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

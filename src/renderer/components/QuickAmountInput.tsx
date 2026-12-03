@@ -150,6 +150,7 @@ export function QuickAmountInput({
           onBlur={commitExpression}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
+          title={hint}
           className="w-full rounded-lg border border-stone-300 dark:border-[#342C26] bg-white dark:bg-[#14110F] px-3 py-2 pr-20 text-base font-semibold tabular-nums text-stone-900 dark:text-stone-100 focus:border-[#C85A32] focus:outline-none focus:ring-2 focus:ring-[#C85A32]/20"
         />
         <div className="absolute inset-y-0 right-2 flex items-center gap-1.5 text-xs font-medium text-stone-500 dark:text-stone-400 pointer-events-none">
@@ -164,9 +165,6 @@ export function QuickAmountInput({
         </p>
       )}
       {error && <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{error}</p>}
-      {!error && !hasOperator && hint && (
-        <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">{hint}</p>
-      )}
     </div>
   );
 }

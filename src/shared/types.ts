@@ -303,6 +303,25 @@ export interface DeleteResult {
   action: 'deleted' | 'must_archive';
 }
 
+export type UpdaterStatus =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error'
+  | 'not-packaged';
+
+export interface UpdaterState {
+  status: UpdaterStatus;
+  currentVersion: string;
+  availableVersion: string | null;
+  releaseNotes: string | null;
+  downloadPercent: number;
+  errorMessage: string | null;
+}
+
 export interface MonkeApi {
   settings: {
     get: () => Promise<AppSettings>;
@@ -368,6 +387,13 @@ export interface MonkeApi {
     exportJson: () => Promise<{ canceled: boolean; filePath?: string }>;
     importJson: () => Promise<{ canceled: boolean; restored?: boolean; error?: string }>;
     exportDb: () => Promise<{ canceled: boolean; filePath?: string }>;
+  };
+  updater: {
+    getState: () => Promise<UpdaterState>;
+    checkForUpdates: () => Promise<UpdaterState>;
+    downloadUpdate: () => Promise<void>;
+    installUpdate: () => Promise<void>;
+    onStateChange: (cb: (state: UpdaterState) => void) => () => void;
   };
 }
 
