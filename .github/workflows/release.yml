@@ -41,15 +41,27 @@ jobs:
             $pkg | ConvertTo-Json -Depth 10 | Set-Content package.json -Encoding UTF8
           }
 
-      - name: Build & publish Windows installers to GitHub Releases
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build Windows installers & updater metadata
+        run: npm run dist:win
+
+      - name: Verify release files exist
+        shell: pwsh
         run: |
-          npm run build
-          npx electron-builder --win --publish always
+          if (!(Test-Path 'release/latest.yml')) { throw 'Missing release/latest.yml' }
+          Get-ChildItem release -File | Select-Object Name, Length
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-release-assets
+          if-no-files-found: error
+          path: |
+            release/latest.yml
+            release/MonkeManageMoney-Setup-*.exe
+            release/MonkeManageMoney-Setup-*.exe.blockmap
+            release/MonkeManageMoney-Portable-*.exe
 
   build-android:
-    needs: build-win
     runs-on: ubuntu-latest
 
     steps:
@@ -83,10 +95,41 @@ jobs:
       - name: Rename APK artifact
         run: cp android/app/build/outputs/apk/debug/app-debug.apk MonkeManageMoney.apk
 
-      - name: Attach MonkeManageMoney.apk to GitHub Release
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-assets
+          if-no-files-found: error
+          path: MonkeManageMoney.apk
+
+  publish-release:
+    needs: [build-win, build-android]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: win-release-assets
+          path: dist-assets
+
+      - name: Download Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: android-release-assets
+          path: dist-assets
+
+      - name: Verify all release assets before publishing
+        run: |
+          ls -la dist-assets
+          test -f dist-assets/latest.yml
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          files: MonkeManageMoney.apk
+          draft: false
           make_latest: true
+          fail_on_unmatched_files: true
+          files: dist-assets/*

@@ -34,7 +34,8 @@
       {
         "provider": "github",
         "owner": "sonnpham24",
-        "repo": "MonkeManageMoney"
+        "repo": "MonkeManageMoney",
+        "releaseType": "release"
       }
     ],
     "win": {
