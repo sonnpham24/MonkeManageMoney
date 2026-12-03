@@ -28,6 +28,7 @@ function createMainWindow(): void {
     height: 820,
     minWidth: 980,
     minHeight: 680,
+    show: false,
     title: 'MonkeManageMoney',
     icon: path.join(__dirname, '../../build/icon.png'),
     backgroundColor: savedTheme === 'dark' ? '#14110F' : '#FBF9F5',
@@ -39,6 +40,8 @@ function createMainWindow(): void {
       sandbox: true,
     },
   });
+  mainWindow.maximize();
+  mainWindow.show();
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {
@@ -54,8 +57,9 @@ function createMainWindow(): void {
         const probe = await mainWindow!.webContents.executeJavaScript(
           '({ hasApi: typeof window.api === "object", rootLen: document.getElementById("root")?.innerText.length ?? 0 })',
         );
-        console.log('ELECTRON_SMOKE_OK', JSON.stringify(probe));
-        app.exit(probe.hasApi && probe.rootLen > 0 ? 0 : 1);
+        const isMaximized = mainWindow?.isMaximized() ?? false;
+        console.log('ELECTRON_SMOKE_OK', JSON.stringify({ ...probe, isMaximized }));
+        app.exit(probe.hasApi && probe.rootLen > 0 && isMaximized ? 0 : 1);
       } catch (err) {
         console.error('ELECTRON_SMOKE_ERR', err);
         app.exit(1);
