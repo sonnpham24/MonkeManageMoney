@@ -3,7 +3,9 @@ import { Check, Sparkles, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { QuickAmountInput } from './QuickAmountInput';
 import { DateInput } from './DateInput';
+import { CategoryMultiSelect } from './CategoryMultiSelect';
 import { formatMoney, suggestTransferDestinationAmount } from '../../shared/currency';
+import { normalizeCategoryIdList } from '../../shared/categoryUtils';
 import { isValidIsoDate, isValidTimeStr, toLocalDateStr } from '../../shared/dateUtils';
 import type { CategoryKind, SuggestionResult, TransactionType } from '../../shared/types';
 
@@ -31,7 +33,7 @@ export function TransactionModal() {
   const [destWalletId, setDestWalletId] = useState<number>(0);
   const [destAmount, setDestAmount] = useState<number | null>(null);
   const [destAmountEdited, setDestAmountEdited] = useState<boolean>(false);
-  const [categoryId, setCategoryId] = useState<number>(0);
+  const [categoryIds, setCategoryIds] = useState<number[]>([]);
   const [dateStr, setDateStr] = useState<string>(toLocalDateStr(new Date()));
   const [dateValid, setDateValid] = useState<boolean>(true);
   const [timeStr, setTimeStr] = useState<string>('09:00');
@@ -60,7 +62,7 @@ export function TransactionModal() {
     if (!dateValid || !isValidIsoDate(dateStr) || !isValidTimeStr(timeStr)) return null;
     if (type === 'transfer') {
       if (!destWalletId || destWalletId === walletId || !destAmount || destAmount <= 0) return null;
-    } else if (!categoryId) {
+    } else if (categoryIds.length === 0) {
       return null;
     }
     const tags = tagsText
@@ -74,12 +76,13 @@ export function TransactionModal() {
       walletId,
       destinationWalletId: type === 'transfer' ? destWalletId : null,
       destinationAmount: type === 'transfer' ? destAmount : null,
-      categoryId: type === 'transfer' ? null : categoryId,
+      categoryId: type === 'transfer' ? null : (categoryIds[0] ?? null),
+      categoryIds: type === 'transfer' ? [] : categoryIds,
       occurredAt: `${dateStr}T${timeStr}`,
       note: note.trim(),
       tags,
     };
-  }, [amount, walletId, type, destWalletId, destAmount, categoryId, dateStr, dateValid, timeStr, note, tagsText]);
+  }, [amount, walletId, type, destWalletId, destAmount, categoryIds, dateStr, dateValid, timeStr, note, tagsText]);
 
   useEffect(() => {
     if (!txModalState.open) {
@@ -103,13 +106,14 @@ export function TransactionModal() {
         : editing.occurredAt.slice(11, 16) || '09:00';
       const initTagsText = editing.tags.join(', ');
 
+      const initCatIds = normalizeCategoryIdList(editing.categoryIds, editing.categoryId);
       setType(editing.type);
       setAmount(editing.amount);
       setWalletId(editing.walletId);
       setDestWalletId(editing.destinationWalletId ?? 0);
       setDestAmount(editing.destinationAmount);
       setDestAmountEdited(true);
-      setCategoryId(editing.categoryId ?? 0);
+      setCategoryIds(editing.type === 'transfer' ? [] : initCatIds);
       setDateStr(initDate);
       setDateValid(isValidIsoDate(initDate));
       setTimeStr(initTime);
@@ -122,7 +126,8 @@ export function TransactionModal() {
         walletId: editing.walletId,
         destinationWalletId: editing.type === 'transfer' ? (editing.destinationWalletId ?? null) : null,
         destinationAmount: editing.type === 'transfer' ? editing.destinationAmount : null,
-        categoryId: editing.type === 'transfer' ? null : (editing.categoryId ?? null),
+        categoryId: editing.type === 'transfer' ? null : (initCatIds[0] ?? null),
+        categoryIds: editing.type === 'transfer' ? [] : initCatIds,
         occurredAt: `${initDate}T${initTime}`,
         note: editing.note.trim(),
         tags: editing.tags,
@@ -141,8 +146,8 @@ export function TransactionModal() {
       setDestWalletId(secondWallet);
       setDestAmount(null);
       setDestAmountEdited(false);
-      const firstExpCat = categories.find((c) => !c.isArchived && c.kind === 'expense')?.id ?? 0;
-      setCategoryId(firstExpCat);
+      const firstExpCat = categories.find((c) => !c.isArchived && c.kind === 'expense')?.id;
+      setCategoryIds(firstExpCat ? [firstExpCat] : []);
       setDateStr(toLocalDateStr(now));
       setDateValid(true);
       setTimeStr(
@@ -155,11 +160,19 @@ export function TransactionModal() {
 
   useEffect(() => {
     if (type === 'transfer') return;
-    const valid = filteredCategories.some((c) => c.id === categoryId);
-    if (!valid) {
-      setCategoryId(filteredCategories[0]?.id ?? 0);
+    const validIds = categoryIds.filter((id) => filteredCategories.some((c) => c.id === id));
+    if (validIds.length !== categoryIds.length) {
+      setCategoryIds(
+        validIds.length > 0
+          ? validIds
+          : filteredCategories[0]?.id
+            ? [filteredCategories[0].id]
+            : [],
+      );
+    } else if (categoryIds.length === 0 && !isEditingExisting && !wasOpenRef.current) {
+      if (filteredCategories[0]?.id) setCategoryIds([filteredCategories[0].id]);
     }
-  }, [type, filteredCategories, categoryId]);
+  }, [type, filteredCategories, categoryIds, isEditingExisting]);
 
   const sourceWallet =
     activeWallets.find((w) => w.id === walletId) ?? wallets.find((w) => w.id === walletId);
@@ -261,7 +274,8 @@ export function TransactionModal() {
 
   const applySuggestion = () => {
     if (!suggestion) return;
-    if (suggestion.categoryId) setCategoryId(suggestion.categoryId);
+    const nextCats = normalizeCategoryIdList(suggestion.categoryIds, suggestion.categoryId);
+    if (nextCats.length > 0) setCategoryIds(nextCats);
     if (suggestion.tags.length > 0) {
       setTagsText(suggestion.tags.join(', '));
     }
@@ -305,8 +319,8 @@ export function TransactionModal() {
         setError(dict.transactions.amountPositive);
         return;
       }
-    } else if (!categoryId) {
-      setError('Category is required');
+    } else if (categoryIds.length === 0) {
+      setError(dict.transactions.selectAtLeastOneCategory);
       return;
     }
     if (!dateValid || !isValidIsoDate(dateStr)) {
@@ -334,13 +348,14 @@ export function TransactionModal() {
     }
   };
 
-  const suggestedCatName = suggestion?.categoryId
-    ? categories.find((c) => c.id === suggestion.categoryId)?.name
-    : null;
+  const suggestedCatNames = normalizeCategoryIdList(suggestion?.categoryIds, suggestion?.categoryId)
+    .map((id) => categories.find((c) => c.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
+  const suggestedCatName = suggestedCatNames.length > 0 ? suggestedCatNames.join(', ') : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 backdrop-blur-xs p-4">
-      <div className="monke-modal-enter w-full max-w-lg rounded-2xl border border-[#EAE2D7] dark:border-[#2A231F] bg-white dark:bg-[#1C1815] shadow-2xl overflow-hidden">
+      <div className="monke-modal-enter w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl border border-[#EAE2D7] dark:border-[#2A231F] bg-white dark:bg-[#1C1815] shadow-2xl">
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#EAE2D7] dark:border-[#2A231F]">
           <div className="flex items-center gap-3">
             <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
@@ -474,7 +489,7 @@ export function TransactionModal() {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
                   {dict.transactions.wallet}
@@ -492,20 +507,15 @@ export function TransactionModal() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1.5">
                   {dict.transactions.category}
                 </label>
-                <select
-                  value={categoryId}
-                  onChange={(e) => setCategoryId(Number(e.target.value))}
-                  className="w-full rounded-lg border border-stone-300 dark:border-[#342C26] bg-white dark:bg-[#14110F] px-3 py-2 text-sm"
-                >
-                  {filteredCategories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                <CategoryMultiSelect
+                  categories={filteredCategories}
+                  selectedIds={categoryIds}
+                  onChange={setCategoryIds}
+                  errorText={dict.transactions.selectAtLeastOneCategory}
+                />
               </div>
             </div>
           )}

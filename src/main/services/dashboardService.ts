@@ -70,15 +70,21 @@ export function getDashboardSummary(db: Db, query: DashboardQuery): DashboardSum
     }
 
     if (tx.type === chartKind) {
-      const key = String(tx.categoryId ?? 'none');
-      const existing = catTotals.get(key) ?? {
-        categoryId: tx.categoryId,
-        categoryName: tx.categoryName ?? 'Khác',
-        color: tx.categoryColor ?? '#64748b',
-        totalPrimary: 0,
-      };
-      existing.totalPrimary = roundMoney(existing.totalPrimary + pAmt, settings.primaryCurrency);
-      catTotals.set(key, existing);
+      const catList =
+        tx.categories.length > 0
+          ? tx.categories
+          : [{ id: tx.categoryId ?? -1, name: tx.categoryName ?? 'Khác', color: tx.categoryColor ?? '#64748b', icon: 'Tag' }];
+      for (const cat of catList) {
+        const key = String(cat.id > 0 ? cat.id : 'none');
+        const existing = catTotals.get(key) ?? {
+          categoryId: cat.id > 0 ? cat.id : null,
+          categoryName: cat.name,
+          color: cat.color,
+          totalPrimary: 0,
+        };
+        existing.totalPrimary = roundMoney(existing.totalPrimary + pAmt, settings.primaryCurrency);
+        catTotals.set(key, existing);
+      }
     }
 
     if (tx.type === 'income' || tx.type === 'expense') {

@@ -186,4 +186,19 @@ export function runMigrations(db: Db): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_budgets_cat_month
       ON budgets(month, category_id) WHERE category_id IS NOT NULL AND deleted_at IS NULL;
   `);
+
+  // Multi-category support migration for transactions and recurring_rules
+  ensureColumn(db, 'transactions', 'category_ids_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, 'recurring_rules', 'category_ids_json', "TEXT NOT NULL DEFAULT '[]'");
+  db.exec(`
+    UPDATE transactions
+    SET category_ids_json = '[' || category_id || ']'
+    WHERE category_id IS NOT NULL
+      AND (category_ids_json IS NULL OR category_ids_json = '' OR category_ids_json = '[]');
+
+    UPDATE recurring_rules
+    SET category_ids_json = '[' || category_id || ']'
+    WHERE category_id IS NOT NULL
+      AND (category_ids_json IS NULL OR category_ids_json = '' OR category_ids_json = '[]');
+  `);
 }

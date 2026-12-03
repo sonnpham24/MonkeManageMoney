@@ -61,6 +61,13 @@ export interface UpdateCategoryInput {
   color: string;
 }
 
+export interface CategorySummary {
+  id: number;
+  name: string;
+  color: string;
+  icon: string;
+}
+
 export interface Transaction {
   id: number;
   type: TransactionType;
@@ -69,6 +76,7 @@ export interface Transaction {
   destinationWalletId: number | null;
   destinationAmount: number | null;
   categoryId: number | null;
+  categoryIds: number[];
   occurredAt: string; // ISO local datetime string YYYY-MM-DDTHH:mm
   note: string;
   tags: string[];
@@ -86,6 +94,7 @@ export interface TransactionWithDetails extends Transaction {
   categoryName: string | null;
   categoryColor: string | null;
   categoryIcon: string | null;
+  categories: CategorySummary[];
   primaryAmount: number;
 }
 
@@ -96,6 +105,7 @@ export interface CreateTransactionInput {
   destinationWalletId?: number | null;
   destinationAmount?: number | null;
   categoryId?: number | null;
+  categoryIds?: number[];
   occurredAt: string;
   note?: string;
   tags?: string[];
@@ -148,6 +158,7 @@ export interface RecurringRule {
   destinationWalletId: number | null;
   destinationAmount: number | null;
   categoryId: number | null;
+  categoryIds: number[];
   note: string;
   tags: string[];
   frequency: RecurringFrequency;
@@ -157,6 +168,7 @@ export interface RecurringRule {
   walletName?: string;
   destinationWalletName?: string | null;
   categoryName?: string | null;
+  categories?: CategorySummary[];
 }
 
 export interface CreateRecurringRuleInput {
@@ -166,6 +178,7 @@ export interface CreateRecurringRuleInput {
   destinationWalletId?: number | null;
   destinationAmount?: number | null;
   categoryId?: number | null;
+  categoryIds?: number[];
   note?: string;
   tags?: string[];
   frequency: RecurringFrequency;
@@ -193,7 +206,9 @@ export interface PendingRecurring {
     destinationWalletName: string | null;
     destinationAmount: number | null;
     categoryId: number | null;
+    categoryIds?: number[];
     categoryName: string | null;
+    categoryNames?: string[];
     note: string;
     tags: string[];
     frequency: RecurringFrequency;
@@ -253,6 +268,7 @@ export interface AppSettings {
 
 export interface SuggestionResult {
   categoryId: number | null;
+  categoryIds?: number[];
   tags: string[];
 }
 
@@ -285,6 +301,7 @@ export interface ImportPreviewRow {
     destinationWalletName: string | null;
     destinationAmount: number | null;
     categoryName: string | null;
+    categoryNames?: string[];
     note: string;
     tags: string[];
   } | null;
@@ -355,6 +372,7 @@ export interface SyncTransactionRecord extends SyncBaseRecord {
   destinationWalletSyncId: string | null;
   destinationAmount: number | null;
   categorySyncId: string | null;
+  categorySyncIds?: string[];
   occurredAt: string;
   note: string;
   tags: string[];
@@ -375,6 +393,7 @@ export interface SyncRecurringRuleRecord extends SyncBaseRecord {
   destinationWalletSyncId: string | null;
   destinationAmount: number | null;
   categorySyncId: string | null;
+  categorySyncIds?: string[];
   note: string;
   tags: string[];
   frequency: RecurringFrequency;
@@ -391,6 +410,7 @@ export interface SyncPendingRecurringRecord extends SyncBaseRecord {
     walletSyncId?: string;
     destinationWalletSyncId?: string | null;
     categorySyncId?: string | null;
+    categorySyncIds?: string[];
   };
 }
 

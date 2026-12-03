@@ -51,6 +51,7 @@ const BackupSchema = z.object({
       destination_wallet_id: z.number().int().nullable(),
       destination_amount: z.number().nullable(),
       category_id: z.number().int().nullable(),
+      category_ids_json: z.string().optional(),
       occurred_at: z.string(),
       note: z.string(),
       tags_json: z.string(),
@@ -81,6 +82,7 @@ const BackupSchema = z.object({
       destination_wallet_id: z.number().int().nullable(),
       destination_amount: z.number().nullable(),
       category_id: z.number().int().nullable(),
+      category_ids_json: z.string().optional(),
       note: z.string(),
       tags_json: z.string(),
       frequency: z.enum(['daily', 'weekly', 'monthly', 'yearly']),
@@ -182,10 +184,12 @@ export function importJsonBackupString(db: Db, rawJson: string): void {
 
     const insertTx = db.prepare(
       `INSERT INTO transactions
-        (id, type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, occurred_at, note, tags_json, recurring_id, created_at, updated_at, sync_id, deleted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, category_ids_json, occurred_at, note, tags_json, recurring_id, created_at, updated_at, sync_id, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const t of parsed.transactions) {
+      const catIdsJson =
+        t.category_ids_json ?? (t.category_id != null ? JSON.stringify([t.category_id]) : '[]');
       insertTx.run(
         t.id,
         t.type,
@@ -194,6 +198,7 @@ export function importJsonBackupString(db: Db, rawJson: string): void {
         t.destination_wallet_id,
         t.destination_amount,
         t.category_id,
+        catIdsJson,
         t.occurred_at,
         t.note,
         t.tags_json,
@@ -222,10 +227,12 @@ export function importJsonBackupString(db: Db, rawJson: string): void {
 
     const insertRule = db.prepare(
       `INSERT INTO recurring_rules
-        (id, type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, note, tags_json, frequency, next_due_date, time_of_day, is_active, sync_id, updated_at, deleted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, category_ids_json, note, tags_json, frequency, next_due_date, time_of_day, is_active, sync_id, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const r of parsed.recurring_rules) {
+      const catIdsJson =
+        r.category_ids_json ?? (r.category_id != null ? JSON.stringify([r.category_id]) : '[]');
       insertRule.run(
         r.id,
         r.type,
@@ -234,6 +241,7 @@ export function importJsonBackupString(db: Db, rawJson: string): void {
         r.destination_wallet_id,
         r.destination_amount,
         r.category_id,
+        catIdsJson,
         r.note,
         r.tags_json,
         r.frequency,

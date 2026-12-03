@@ -4,6 +4,7 @@ import {
   suggestTransferDestinationAmount,
   toPrimaryCurrency,
 } from '../shared/currency';
+import { normalizeCategoryIdList } from '../shared/categoryUtils';
 import {
   advanceDueDate,
   formatIsoDateTimeToDmy,
@@ -199,13 +200,40 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
     };
   }
 
+  function getEntityCatSyncIds(item: {
+    categorySyncId: string | null;
+    categorySyncIds?: string[];
+  }): string[] {
+    if (Array.isArray(item.categorySyncIds) && item.categorySyncIds.length > 0) {
+      return Array.from(new Set(item.categorySyncIds.filter(Boolean)));
+    }
+    return item.categorySyncId ? [item.categorySyncId] : [];
+  }
+
+  function resolveInputCatSyncs(
+    st: MobileStoreState,
+    type: TransactionType,
+    categoryIds?: number[],
+    legacyCategoryId?: number | null,
+  ): string[] {
+    if (type === 'transfer') return [];
+    const ids = normalizeCategoryIdList(categoryIds, legacyCategoryId);
+    const out: string[] = [];
+    for (const id of ids) {
+      const cat = findById(st, st.dataset.categories, id);
+      if (cat && cat.kind === type) out.push(cat.syncId);
+    }
+    if (out.length === 0) throw new Error('Category is required');
+    return out;
+  }
+
   function toCategoryDto(
     st: MobileStoreState,
     c: MobileStoreState['dataset']['categories'][number],
   ): Category {
     const id = ensureNumericId(st, c.syncId);
     const txCount = st.dataset.transactions.filter(
-      (t) => t.deletedAt == null && t.categorySyncId === c.syncId,
+      (t) => t.deletedAt == null && getEntityCatSyncIds(t).includes(c.syncId),
     ).length;
     return {
       id,
@@ -227,9 +255,18 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
     const dest = t.destinationWalletSyncId
       ? st.dataset.wallets.find((w) => w.syncId === t.destinationWalletSyncId)
       : undefined;
-    const cat = t.categorySyncId
-      ? st.dataset.categories.find((c) => c.syncId === t.categorySyncId)
-      : undefined;
+    const catSyncs = getEntityCatSyncIds(t);
+    const matchedCats = catSyncs
+      .map((s) => st.dataset.categories.find((c) => c.syncId === s))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+    const categoryIds = matchedCats.map((c) => ensureNumericId(st, c.syncId));
+    const categories = matchedCats.map((c) => ({
+      id: ensureNumericId(st, c.syncId),
+      name: c.name,
+      color: c.color,
+      icon: c.icon,
+    }));
+    const primaryCat = matchedCats[0];
 
     return {
       id: ensureNumericId(st, t.syncId),
@@ -238,7 +275,8 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
       walletId: wallet ? ensureNumericId(st, wallet.syncId) : 0,
       destinationWalletId: dest ? ensureNumericId(st, dest.syncId) : null,
       destinationAmount: t.destinationAmount,
-      categoryId: cat ? ensureNumericId(st, cat.syncId) : null,
+      categoryId: categoryIds[0] ?? null,
+      categoryIds,
       occurredAt: t.occurredAt,
       note: t.note,
       tags: t.tags,
@@ -250,9 +288,10 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
       walletExchangeRate: wallet?.exchangeRate ?? 1,
       destinationWalletName: dest?.name ?? null,
       destinationWalletCurrency: dest?.currency ?? null,
-      categoryName: cat?.name ?? null,
-      categoryColor: cat?.color ?? null,
-      categoryIcon: cat?.icon ?? null,
+      categoryName: categories.length > 0 ? categories.map((c) => c.name).join(', ') : null,
+      categoryColor: primaryCat?.color ?? null,
+      categoryIcon: primaryCat?.icon ?? null,
+      categories,
       primaryAmount: toPrimaryCurrency(
         t.amount,
         wallet?.exchangeRate ?? 1,
@@ -274,7 +313,8 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
     if (filter.dateTo) items = items.filter((t) => t.occurredAt <= filter.dateTo!);
     if (filter.type && filter.type !== 'all') items = items.filter((t) => t.type === filter.type);
     if (filter.categoryId && filter.categoryId !== 'all') {
-      items = items.filter((t) => t.categoryId === filter.categoryId);
+      const targetCatId = filter.categoryId;
+      items = items.filter((t) => t.categoryIds.includes(targetCatId));
     }
     if (filter.walletId && filter.walletId !== 'all') {
       items = items.filter(
@@ -347,6 +387,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
 
       let destName: string | null = null;
       let catName: string | null = null;
+      let catNames: string[] = [];
       if (type === 'transfer') {
         const dest = walletByName.get(rawDestWallet.toLowerCase());
         if (!dest || dest.syncId === wallet.syncId) {
@@ -354,13 +395,25 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         }
         destName = dest.name;
       } else {
-        const cat = activeCats.find(
-          (c) => c.kind === type && c.name.trim().toLowerCase() === rawCat.toLowerCase(),
-        );
-        if (!cat) {
+        const reqNames = rawCat
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (reqNames.length === 0) {
           return { rowNumber, valid: false, error: `Category not found: "${rawCat}"`, parsed: null };
         }
-        catName = cat.name;
+        const matched: typeof activeCats = [];
+        for (const reqName of reqNames) {
+          const found = activeCats.find(
+            (c) => c.kind === type && c.name.trim().toLowerCase() === reqName.toLowerCase(),
+          );
+          if (!found) {
+            return { rowNumber, valid: false, error: `Category not found: "${reqName}"`, parsed: null };
+          }
+          if (!matched.some((m) => m.syncId === found.syncId)) matched.push(found);
+        }
+        catNames = matched.map((c) => c.name);
+        catName = catNames.join(', ');
       }
 
       return {
@@ -375,6 +428,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           destinationWalletName: destName,
           destinationAmount: null,
           categoryName: catName,
+          categoryNames: catNames,
           note: rawNote,
           tags: rawTags ? rawTags.split(',').map((t) => t.trim()).filter(Boolean) : [],
         },
@@ -588,9 +642,13 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         const c = findById(st, st.dataset.categories, id);
         if (!c) throw new Error('Category not found');
         const used =
-          st.dataset.transactions.some((t) => t.deletedAt == null && t.categorySyncId === c.syncId) ||
+          st.dataset.transactions.some(
+            (t) => t.deletedAt == null && getEntityCatSyncIds(t).includes(c.syncId),
+          ) ||
           st.dataset.budgets.some((b) => b.deletedAt == null && b.categorySyncId === c.syncId) ||
-          st.dataset.recurringRules.some((r) => r.deletedAt == null && r.categorySyncId === c.syncId);
+          st.dataset.recurringRules.some(
+            (r) => r.deletedAt == null && getEntityCatSyncIds(r).includes(c.syncId),
+          );
         if (used) return { action: 'must_archive' };
         const nowIso = new Date().toISOString();
         c.deletedAt = nowIso;
@@ -616,9 +674,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         const dest = input.destinationWalletId
           ? findById(st, st.dataset.wallets, input.destinationWalletId)
           : undefined;
-        const cat = input.categoryId
-          ? findById(st, st.dataset.categories, input.categoryId)
-          : undefined;
+        const catSyncs = resolveInputCatSyncs(st, input.type, input.categoryIds, input.categoryId);
         const nowIso = new Date().toISOString();
         const amount = roundMoney(Number(input.amount), w.currency);
         const destAmt =
@@ -642,7 +698,8 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           walletSyncId: w.syncId,
           destinationWalletSyncId: dest?.syncId ?? null,
           destinationAmount: destAmt,
-          categorySyncId: cat?.syncId ?? null,
+          categorySyncId: catSyncs[0] ?? null,
+          categorySyncIds: catSyncs,
           occurredAt,
           note: (input.note ?? '').trim(),
           tags: normalizeTags(input.tags),
@@ -662,9 +719,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         const dest = input.destinationWalletId
           ? findById(st, st.dataset.wallets, input.destinationWalletId)
           : undefined;
-        const cat = input.categoryId
-          ? findById(st, st.dataset.categories, input.categoryId)
-          : undefined;
+        const catSyncs = resolveInputCatSyncs(st, input.type, input.categoryIds, input.categoryId);
         tx.type = input.type;
         tx.amount = roundMoney(Number(input.amount), w.currency);
         tx.walletSyncId = w.syncId;
@@ -677,7 +732,8 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
                 dest.currency,
               )
             : null;
-        tx.categorySyncId = input.type === 'transfer' ? null : (cat?.syncId ?? null);
+        tx.categorySyncId = catSyncs[0] ?? null;
+        tx.categorySyncIds = catSyncs;
         if (!isValidIsoDateTime(input.occurredAt)) {
           throw new Error('Invalid transaction date or time');
         }
@@ -717,20 +773,25 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         const st = await getState();
         const words = note.trim().toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
         const matches = st.dataset.transactions.filter(
-          (t) => t.deletedAt == null && t.type === type && t.categorySyncId,
+          (t) => t.deletedAt == null && t.type === type && getEntityCatSyncIds(t).length > 0,
         );
         for (let i = matches.length - 1; i >= 0; i--) {
           const row = matches[i];
           if (words.length === 0 || words.some((w) => row.note.toLowerCase().includes(w))) {
-            const cat = st.dataset.categories.find(
-              (c) => c.syncId === row.categorySyncId && c.deletedAt == null && !c.isArchived,
-            );
-            if (cat) {
-              return { categoryId: ensureNumericId(st, cat.syncId), tags: row.tags.slice(0, 3) };
+            const catIds = getEntityCatSyncIds(row)
+              .map((s) =>
+                st.dataset.categories.find(
+                  (c) => c.syncId === s && c.deletedAt == null && !c.isArchived,
+                ),
+              )
+              .filter((c): c is NonNullable<typeof c> => Boolean(c))
+              .map((c) => ensureNumericId(st, c.syncId));
+            if (catIds.length > 0) {
+              return { categoryId: catIds[0], categoryIds: catIds, tags: row.tags.slice(0, 3) };
             }
           }
         }
-        return { categoryId: null, tags: [] };
+        return { categoryId: null, categoryIds: [], tags: [] };
       },
     },
     budgets: {
@@ -751,10 +812,10 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           const w = st.dataset.wallets.find((x) => x.syncId === tx.walletSyncId);
           const p = toPrimaryCurrency(tx.amount, w?.exchangeRate ?? 1, st.settings.primaryCurrency);
           totalSpent = roundMoney(totalSpent + p, st.settings.primaryCurrency);
-          if (tx.categorySyncId) {
+          for (const catSync of getEntityCatSyncIds(tx)) {
             byCat.set(
-              tx.categorySyncId,
-              roundMoney((byCat.get(tx.categorySyncId) ?? 0) + p, st.settings.primaryCurrency),
+              catSync,
+              roundMoney((byCat.get(catSync) ?? 0) + p, st.settings.primaryCurrency),
             );
           }
         }
@@ -839,9 +900,10 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
             const dest = r.destinationWalletSyncId
               ? st.dataset.wallets.find((x) => x.syncId === r.destinationWalletSyncId)
               : undefined;
-            const cat = r.categorySyncId
-              ? st.dataset.categories.find((x) => x.syncId === r.categorySyncId)
-              : undefined;
+            const matchedCats = getEntityCatSyncIds(r)
+              .map((s) => st.dataset.categories.find((x) => x.syncId === s))
+              .filter((c): c is NonNullable<typeof c> => Boolean(c));
+            const categoryIds = matchedCats.map((c) => ensureNumericId(st, c.syncId));
             return {
               id: ensureNumericId(st, r.syncId),
               type: r.type,
@@ -849,7 +911,8 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
               walletId: w ? ensureNumericId(st, w.syncId) : 0,
               destinationWalletId: dest ? ensureNumericId(st, dest.syncId) : null,
               destinationAmount: r.destinationAmount,
-              categoryId: cat ? ensureNumericId(st, cat.syncId) : null,
+              categoryId: categoryIds[0] ?? null,
+              categoryIds,
               note: r.note,
               tags: r.tags,
               frequency: r.frequency,
@@ -858,7 +921,14 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
               isActive: r.isActive,
               walletName: w?.name,
               destinationWalletName: dest?.name ?? null,
-              categoryName: cat?.name ?? null,
+              categoryName:
+                matchedCats.length > 0 ? matchedCats.map((c) => c.name).join(', ') : null,
+              categories: matchedCats.map((c) => ({
+                id: ensureNumericId(st, c.syncId),
+                name: c.name,
+                color: c.color,
+                icon: c.icon,
+              })),
             };
           });
       },
@@ -869,9 +939,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         const dest = input.destinationWalletId
           ? findById(st, st.dataset.wallets, input.destinationWalletId)
           : undefined;
-        const cat = input.categoryId
-          ? findById(st, st.dataset.categories, input.categoryId)
-          : undefined;
+        const catSyncs = resolveInputCatSyncs(st, input.type, input.categoryIds, input.categoryId);
         if (!isValidIsoDate(input.nextDueDate)) {
           throw new Error('Invalid next due date');
         }
@@ -888,7 +956,8 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           walletSyncId: w.syncId,
           destinationWalletSyncId: dest?.syncId ?? null,
           destinationAmount: input.destinationAmount ?? null,
-          categorySyncId: cat?.syncId ?? null,
+          categorySyncId: catSyncs[0] ?? null,
+          categorySyncIds: catSyncs,
           note: (input.note ?? '').trim(),
           tags: normalizeTags(input.tags),
           frequency: input.frequency,
@@ -910,9 +979,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         const dest = input.destinationWalletId
           ? findById(st, st.dataset.wallets, input.destinationWalletId)
           : undefined;
-        const cat = input.categoryId
-          ? findById(st, st.dataset.categories, input.categoryId)
-          : undefined;
+        const catSyncs = resolveInputCatSyncs(st, input.type, input.categoryIds, input.categoryId);
         if (!isValidIsoDate(input.nextDueDate)) {
           throw new Error('Invalid next due date');
         }
@@ -925,7 +992,8 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         rule.walletSyncId = w.syncId;
         rule.destinationWalletSyncId = input.type === 'transfer' ? (dest?.syncId ?? null) : null;
         rule.destinationAmount = input.destinationAmount ?? null;
-        rule.categorySyncId = input.type === 'transfer' ? null : (cat?.syncId ?? null);
+        rule.categorySyncId = catSyncs[0] ?? null;
+        rule.categorySyncIds = catSyncs;
         rule.note = (input.note ?? '').trim();
         rule.tags = normalizeTags(input.tags);
         rule.frequency = input.frequency;
@@ -936,6 +1004,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         await persist(st);
         const rules = await (await getState()).dataset.recurringRules;
         const matched = rules.find((x) => x.syncId === rule.syncId)!;
+        const resolvedOutIds = catSyncs.map((s) => ensureNumericId(st, s));
         return {
           id: ensureNumericId(st, matched.syncId),
           type: matched.type,
@@ -943,7 +1012,8 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           walletId: input.walletId,
           destinationWalletId: input.destinationWalletId ?? null,
           destinationAmount: matched.destinationAmount,
-          categoryId: input.categoryId ?? null,
+          categoryId: resolvedOutIds[0] ?? null,
+          categoryIds: resolvedOutIds,
           note: matched.note,
           tags: matched.tags,
           frequency: matched.frequency,
@@ -978,9 +1048,11 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           const dest = r.destinationWalletSyncId
             ? st.dataset.wallets.find((x) => x.syncId === r.destinationWalletSyncId)
             : undefined;
-          const cat = r.categorySyncId
-            ? st.dataset.categories.find((x) => x.syncId === r.categorySyncId)
-            : undefined;
+          const matchedCats = getEntityCatSyncIds(r)
+            .map((s) => st.dataset.categories.find((x) => x.syncId === s))
+            .filter((c): c is NonNullable<typeof c> => Boolean(c));
+          const catIds = matchedCats.map((c) => ensureNumericId(st, c.syncId));
+          const catSyncIds = matchedCats.map((c) => c.syncId);
           let cursor = r.nextDueDate;
           let guard = 0;
           while (cursor <= today && guard < 366) {
@@ -1006,9 +1078,13 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
                   destinationWalletSyncId: dest?.syncId ?? null,
                   destinationWalletName: dest?.name ?? null,
                   destinationAmount: r.destinationAmount,
-                  categoryId: cat ? ensureNumericId(st, cat.syncId) : null,
-                  categorySyncId: cat?.syncId ?? null,
-                  categoryName: cat?.name ?? null,
+                  categoryId: catIds[0] ?? null,
+                  categoryIds: catIds,
+                  categorySyncId: catSyncIds[0] ?? null,
+                  categorySyncIds: catSyncIds,
+                  categoryName:
+                    matchedCats.length > 0 ? matchedCats.map((c) => c.name).join(', ') : null,
+                  categoryNames: matchedCats.map((c) => c.name),
                   note: r.note,
                   tags: r.tags,
                   frequency: r.frequency,
@@ -1058,9 +1134,14 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         const dest = pending.snapshot.destinationWalletSyncId
           ? st.dataset.wallets.find((x) => x.syncId === pending.snapshot.destinationWalletSyncId)
           : undefined;
-        const cat = pending.snapshot.categorySyncId
-          ? st.dataset.categories.find((x) => x.syncId === pending.snapshot.categorySyncId)
-          : undefined;
+        const catSyncIds =
+          pending.snapshot.categorySyncIds && pending.snapshot.categorySyncIds.length > 0
+            ? pending.snapshot.categorySyncIds.filter((s) =>
+                st.dataset.categories.some((x) => x.syncId === s),
+              )
+            : pending.snapshot.categorySyncId
+              ? [pending.snapshot.categorySyncId]
+              : [];
 
         const tx = {
           syncId: createUuid(),
@@ -1071,7 +1152,8 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           walletSyncId: w.syncId,
           destinationWalletSyncId: dest?.syncId ?? null,
           destinationAmount: pending.snapshot.destinationAmount,
-          categorySyncId: cat?.syncId ?? null,
+          categorySyncId: catSyncIds[0] ?? null,
+          categorySyncIds: catSyncIds,
           occurredAt: `${pending.dueDate}T${pending.snapshot.timeOfDay || '09:00'}`,
           note: pending.snapshot.note,
           tags: pending.snapshot.tags,
@@ -1147,15 +1229,21 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
             trendMap.set(bucket, cur);
           }
           if (tx.type === chartKind) {
-            const key = String(tx.categoryId ?? 'none');
-            const ex = catTotals.get(key) ?? {
-              categoryId: tx.categoryId,
-              categoryName: tx.categoryName ?? 'Khác',
-              color: tx.categoryColor ?? '#64748b',
-              totalPrimary: 0,
-            };
-            ex.totalPrimary = roundMoney(ex.totalPrimary + p, st.settings.primaryCurrency);
-            catTotals.set(key, ex);
+            const catList =
+              tx.categories.length > 0
+                ? tx.categories
+                : [{ id: tx.categoryId ?? -1, name: tx.categoryName ?? 'Khác', color: tx.categoryColor ?? '#64748b', icon: 'Tag' }];
+            for (const cat of catList) {
+              const key = String(cat.id > 0 ? cat.id : 'none');
+              const ex = catTotals.get(key) ?? {
+                categoryId: cat.id > 0 ? cat.id : null,
+                categoryName: cat.name,
+                color: cat.color,
+                totalPrimary: 0,
+              };
+              ex.totalPrimary = roundMoney(ex.totalPrimary + p, st.settings.primaryCurrency);
+              catTotals.set(key, ex);
+            }
           }
           if (tx.type === 'income' || tx.type === 'expense') {
             for (const tag of tx.tags) {
@@ -1300,11 +1388,23 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           const dest = p.destinationWalletName
             ? st.dataset.wallets.find((x) => x.deletedAt == null && x.name === p.destinationWalletName)
             : undefined;
-          const cat = p.categoryName
-            ? st.dataset.categories.find(
-                (x) => x.deletedAt == null && x.kind === p.type && x.name === p.categoryName,
-              )
-            : undefined;
+          const reqNames =
+            p.categoryNames && p.categoryNames.length > 0
+              ? p.categoryNames
+              : p.categoryName
+                ? p.categoryName.split(',').map((s) => s.trim()).filter(Boolean)
+                : [];
+          const catSyncIds = reqNames
+            .map(
+              (name) =>
+                st.dataset.categories.find(
+                  (x) =>
+                    x.deletedAt == null &&
+                    x.kind === p.type &&
+                    x.name.trim().toLowerCase() === name.toLowerCase(),
+                )?.syncId,
+            )
+            .filter((s): s is string => Boolean(s));
           st.dataset.transactions.push({
             syncId: createUuid(),
             updatedAt: nowIso,
@@ -1314,7 +1414,8 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
             walletSyncId: w.syncId,
             destinationWalletSyncId: dest?.syncId ?? null,
             destinationAmount: p.destinationAmount,
-            categorySyncId: cat?.syncId ?? null,
+            categorySyncId: catSyncIds[0] ?? null,
+            categorySyncIds: catSyncIds,
             occurredAt: p.occurredAt,
             note: p.note,
             tags: p.tags,

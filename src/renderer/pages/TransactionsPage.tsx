@@ -293,6 +293,21 @@ export function TransactionsPage({
                         <span className="inline-flex items-center rounded-md bg-[#F7EFE5] dark:bg-[#2C211B] text-[#B24B26] dark:text-[#F0926E] px-2 py-0.5 text-xs font-medium">
                           {dict.txTypes.transfer}
                         </span>
+                      ) : tx.categories && tx.categories.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {tx.categories.map((c) => (
+                            <span
+                              key={c.id}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-stone-100/80 dark:bg-[#26201C] px-2 py-0.5 text-xs font-medium text-slate-800 dark:text-slate-100"
+                            >
+                              <span
+                                className="h-2 w-2 rounded-full shrink-0"
+                                style={{ backgroundColor: c.color }}
+                              />
+                              {c.name}
+                            </span>
+                          ))}
+                        </div>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 dark:text-slate-100">
                           <span

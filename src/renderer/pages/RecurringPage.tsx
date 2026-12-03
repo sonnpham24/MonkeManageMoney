@@ -4,7 +4,9 @@ import { useApp } from '../context/AppContext';
 import { MonkeEmptyState } from '../components/MonkeBrand';
 import { QuickAmountInput } from '../components/QuickAmountInput';
 import { DateInput } from '../components/DateInput';
+import { CategoryMultiSelect } from '../components/CategoryMultiSelect';
 import { formatMoney } from '../../shared/currency';
+import { normalizeCategoryIdList } from '../../shared/categoryUtils';
 import { formatIsoToDmy, isValidIsoDate, toLocalDateStr } from '../../shared/dateUtils';
 import type {
   RecurringFrequency,
@@ -32,7 +34,7 @@ export function RecurringPage() {
   const [amount, setAmount] = useState<number | null>(null);
   const [walletId, setWalletId] = useState<number>(0);
   const [destWalletId, setDestWalletId] = useState<number>(0);
-  const [categoryId, setCategoryId] = useState<number>(0);
+  const [categoryIds, setCategoryIds] = useState<number[]>([]);
   const [frequency, setFrequency] = useState<RecurringFrequency>('monthly');
   const [nextDueDate, setNextDueDate] = useState<string>(toLocalDateStr(new Date()));
   const [nextDueDateValid, setNextDueDateValid] = useState<boolean>(true);
@@ -66,18 +68,24 @@ export function RecurringPage() {
 
   useEffect(() => {
     if (type === 'transfer') return;
-    const valid = filteredCategories.some((c) => c.id === categoryId);
-    if (!valid) {
-      setCategoryId(filteredCategories[0]?.id ?? 0);
+    const valid = categoryIds.filter((id) => filteredCategories.some((c) => c.id === id));
+    if (valid.length !== categoryIds.length) {
+      setCategoryIds(
+        valid.length > 0
+          ? valid
+          : filteredCategories[0]?.id
+            ? [filteredCategories[0].id]
+            : [],
+      );
     }
-  }, [type, filteredCategories, categoryId]);
+  }, [type, filteredCategories, categoryIds]);
 
   const buildEditPayload = useCallback(() => {
     if (!editingRule || !amount || amount <= 0 || !walletId) return null;
     if (!nextDueDateValid || !isValidIsoDate(nextDueDate)) return null;
     if (type === 'transfer') {
       if (!destWalletId || destWalletId === walletId) return null;
-    } else if (!categoryId) {
+    } else if (categoryIds.length === 0) {
       return null;
     }
     return {
@@ -87,7 +95,8 @@ export function RecurringPage() {
       walletId,
       destinationWalletId: type === 'transfer' ? destWalletId : null,
       destinationAmount: editingRule.destinationAmount,
-      categoryId: type === 'transfer' ? null : categoryId,
+      categoryId: type === 'transfer' ? null : (categoryIds[0] ?? null),
+      categoryIds: type === 'transfer' ? [] : categoryIds,
       note: note.trim(),
       tags: editingRule.tags,
       frequency,
@@ -95,7 +104,7 @@ export function RecurringPage() {
       timeOfDay: editingRule.timeOfDay,
       isActive: editingRule.isActive,
     };
-  }, [editingRule, type, amount, walletId, destWalletId, categoryId, note, frequency, nextDueDate, nextDueDateValid]);
+  }, [editingRule, type, amount, walletId, destWalletId, categoryIds, note, frequency, nextDueDate, nextDueDateValid]);
 
   const openCreate = () => {
     readyRef.current = false;
@@ -104,7 +113,8 @@ export function RecurringPage() {
     setAmount(null);
     setWalletId(activeWallets[0]?.id ?? 0);
     setDestWalletId(activeWallets[1]?.id ?? 0);
-    setCategoryId(categories.find((c) => !c.isArchived && c.kind === 'expense')?.id ?? 0);
+    const firstExp = categories.find((c) => !c.isArchived && c.kind === 'expense')?.id;
+    setCategoryIds(firstExp ? [firstExp] : []);
     setFrequency('monthly');
     setNextDueDate(toLocalDateStr(new Date()));
     setNextDueDateValid(true);
@@ -118,9 +128,10 @@ export function RecurringPage() {
     setEditingRule(rule);
     setType(rule.type);
     setAmount(rule.amount);
+    const initCatIds = normalizeCategoryIdList(rule.categoryIds, rule.categoryId);
     setWalletId(rule.walletId);
     setDestWalletId(rule.destinationWalletId ?? 0);
-    setCategoryId(rule.categoryId ?? 0);
+    setCategoryIds(rule.type === 'transfer' ? [] : initCatIds);
     setFrequency(rule.frequency);
     setNextDueDate(rule.nextDueDate);
     setNextDueDateValid(isValidIsoDate(rule.nextDueDate));
@@ -134,7 +145,8 @@ export function RecurringPage() {
       walletId: rule.walletId,
       destinationWalletId: rule.type === 'transfer' ? rule.destinationWalletId : null,
       destinationAmount: rule.destinationAmount,
-      categoryId: rule.type === 'transfer' ? null : rule.categoryId,
+      categoryId: rule.type === 'transfer' ? null : (initCatIds[0] ?? null),
+      categoryIds: rule.type === 'transfer' ? [] : initCatIds,
       note: rule.note.trim(),
       tags: rule.tags,
       frequency: rule.frequency,
@@ -207,13 +219,18 @@ export function RecurringPage() {
       notify(dict.transactions.invalidDate, 'error');
       return;
     }
+    if (type !== 'transfer' && categoryIds.length === 0) {
+      notify(dict.transactions.selectAtLeastOneCategory, 'error');
+      return;
+    }
 
     await window.api.recurring.createRule({
       type,
       amount,
       walletId,
       destinationWalletId: type === 'transfer' ? destWalletId : null,
-      categoryId: type === 'transfer' ? null : categoryId,
+      categoryId: type === 'transfer' ? null : (categoryIds[0] ?? null),
+      categoryIds: type === 'transfer' ? [] : categoryIds,
       frequency,
       nextDueDate,
       note: note.trim(),
@@ -245,6 +262,7 @@ export function RecurringPage() {
       destinationWalletId: rule.destinationWalletId,
       destinationAmount: rule.destinationAmount,
       categoryId: rule.categoryId,
+      categoryIds: rule.categoryIds,
       note: rule.note,
       tags: rule.tags,
       frequency: rule.frequency,
@@ -468,21 +486,16 @@ export function RecurringPage() {
                     </select>
                   </div>
                 ) : (
-                  <div>
+                  <div className="col-span-2 sm:col-span-1">
                     <label className="block text-xs font-medium mb-1">
                       {dict.transactions.category}
                     </label>
-                    <select
-                      value={categoryId}
-                      onChange={(e) => setCategoryId(Number(e.target.value))}
-                      className="w-full rounded-lg border border-stone-300 dark:border-[#342C26] bg-white dark:bg-[#14110F] px-3 py-2 text-sm"
-                    >
-                      {filteredCategories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
+                    <CategoryMultiSelect
+                      categories={filteredCategories}
+                      selectedIds={categoryIds}
+                      onChange={setCategoryIds}
+                      errorText={dict.transactions.selectAtLeastOneCategory}
+                    />
                   </div>
                 )}
               </div>

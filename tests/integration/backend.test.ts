@@ -467,4 +467,92 @@ describe('Backend SQLite Integration', () => {
       upsertBudget(db, { month: '2026-13', categoryId: null, limitAmount: 100000 }),
     ).toThrow();
   });
+
+  it('supports multiple categories per transaction across CRUD, budgets, dashboard, recurring, and CSV import/export', () => {
+    const wallet = listWallets(db)[0];
+    const foodCat = listCategories(db).find((c) => c.kind === 'expense')!;
+    const loveCat = createCategory(db, {
+      name: 'Người yêu',
+      kind: 'expense',
+      icon: 'Heart',
+      color: '#e11d48',
+    });
+
+    const multiTx = createTransaction(db, {
+      type: 'expense',
+      amount: 100000,
+      walletId: wallet.id,
+      categoryIds: [foodCat.id, loveCat.id],
+      occurredAt: '2026-12-03T19:00',
+      note: 'Ăn tối hẹn hò',
+      tags: ['date'],
+    });
+
+    expect(multiTx.categoryIds).toEqual([foodCat.id, loveCat.id]);
+    expect(multiTx.categories.map((c) => c.name)).toEqual([foodCat.name, 'Người yêu']);
+
+    // Filter by either category finds the transaction
+    expect(listTransactions(db, { categoryId: foodCat.id }).map((t) => t.id)).toContain(multiTx.id);
+    expect(listTransactions(db, { categoryId: loveCat.id }).map((t) => t.id)).toContain(multiTx.id);
+
+    // Category ref count & delete guard protect both categories
+    const refreshedLove = listCategories(db).find((c) => c.id === loveCat.id)!;
+    expect(refreshedLove.transactionCount).toBe(1);
+    expect(removeCategory(db, loveCat.id)).toEqual({ action: 'must_archive' });
+
+    // Budgets: overall counts 100,000 once; each assigned category budget counts 100,000
+    upsertBudget(db, { month: '2026-12', categoryId: null, limitAmount: 1000000 });
+    upsertBudget(db, { month: '2026-12', categoryId: foodCat.id, limitAmount: 500000 });
+    upsertBudget(db, { month: '2026-12', categoryId: loveCat.id, limitAmount: 300000 });
+
+    const statuses = listBudgetStatuses(db, '2026-12');
+    expect(statuses.find((b) => b.categoryId === null)?.spentAmount).toBe(100000);
+    expect(statuses.find((b) => b.categoryId === foodCat.id)?.spentAmount).toBe(100000);
+    expect(statuses.find((b) => b.categoryId === loveCat.id)?.spentAmount).toBe(100000);
+
+    // Dashboard: totalExpensePrimary counts 100,000 once; breakdown shows both categories at 100,000
+    const summary = getDashboardSummary(db, {
+      preset: 'custom',
+      dateFrom: '2026-12-01',
+      dateTo: '2026-12-31',
+      chartKind: 'expense',
+    });
+    expect(summary.totalExpensePrimary).toBe(100000);
+    expect(summary.categoryBreakdown.find((c) => c.categoryId === foodCat.id)?.totalPrimary).toBe(100000);
+    expect(summary.categoryBreakdown.find((c) => c.categoryId === loveCat.id)?.totalPrimary).toBe(100000);
+
+    // Export CSV/XLSX & re-import comma-separated categories
+    const exported = exportTransactionsToBuffer(db, 'xlsx');
+    const parsed = parseSpreadsheetBuffer(exported.buffer);
+    expect(parsed.rows[0].category).toBe(`${foodCat.name}, Người yêu`);
+
+    const mapping = {
+      occurredAt: 'occurred_at',
+      type: 'type',
+      amount: 'amount',
+      walletName: 'wallet',
+      categoryName: 'category',
+      note: 'note',
+      tags: 'tags',
+    };
+    const commitRes = commitTransactionImport(db, parsed.rows, mapping);
+    expect(commitRes.importedCount).toBe(1);
+    const allAfterImport = listTransactions(db);
+    expect(allAfterImport.filter((t) => t.categoryIds.length === 2).length).toBe(2);
+
+    // Recurring rule with multiple categories generates pending & approves multi-category tx
+    const rule = createRecurringRule(db, {
+      type: 'expense',
+      amount: 50000,
+      walletId: wallet.id,
+      categoryIds: [foodCat.id, loveCat.id],
+      frequency: 'monthly',
+      nextDueDate: '2026-12-03',
+      note: 'Quà hàng tháng',
+    });
+    expect(rule.categoryIds).toEqual([foodCat.id, loveCat.id]);
+    const pending = syncDueRecurring(db, '2026-12-03');
+    const createdFromRec = approvePendingRecurring(db, pending[0].id);
+    expect(createdFromRec.categoryIds).toEqual([foodCat.id, loveCat.id]);
+  });
 });

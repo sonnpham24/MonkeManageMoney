@@ -104,6 +104,7 @@ export interface I18nDict {
     invalidDate: string;
     invalidTime: string;
     invalidDateRange: string;
+    selectAtLeastOneCategory: string;
   };
   wallets: {
     title: string;
@@ -370,6 +371,7 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       invalidDate: 'Ngày không hợp lệ (dd/mm/yyyy)',
       invalidTime: 'Giờ không hợp lệ (HH:mm)',
       invalidDateRange: 'Từ ngày không được lớn hơn Đến ngày',
+      selectAtLeastOneCategory: 'Chọn ít nhất 1 danh mục',
     },
     wallets: {
       title: 'Quản lý Ví & Nguồn tiền',
@@ -634,6 +636,7 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       invalidDate: 'Invalid date (dd/mm/yyyy)',
       invalidTime: 'Invalid time (HH:mm)',
       invalidDateRange: 'Start date cannot be after end date',
+      selectAtLeastOneCategory: 'Select at least 1 category',
     },
     wallets: {
       title: 'Wallets & Accounts',

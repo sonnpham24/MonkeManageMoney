@@ -351,6 +351,7 @@ describe('UI Components', () => {
         destinationWalletId: null,
         destinationAmount: null,
         categoryId: 1,
+        categoryIds: [1],
         occurredAt: '2026-12-03T09:00',
         note: 'Banh mi',
         tags: ['sang'],
@@ -365,6 +366,7 @@ describe('UI Components', () => {
         categoryName: 'Ăn uống',
         categoryColor: '#f97316',
         categoryIcon: 'Utensils',
+        categories: [{ id: 1, name: 'Ăn uống', color: '#f97316', icon: 'Utensils' }],
         primaryAmount: 45000,
       },
     ]);
@@ -596,6 +598,7 @@ describe('UI Components', () => {
             destinationWalletId: null,
             destinationAmount: null,
             categoryId: 1,
+            categoryIds: [1],
             occurredAt: '2026-12-03T09:00',
             note: 'Cà phê',
             tags: [],
@@ -610,6 +613,7 @@ describe('UI Components', () => {
             categoryName: 'Ăn uống',
             categoryColor: '#f97316',
             categoryIcon: 'Utensils',
+            categories: [{ id: 1, name: 'Ăn uống', color: '#f97316', icon: 'Utensils' }],
             primaryAmount: 50000,
           });
         }
@@ -838,6 +842,7 @@ describe('UI Components', () => {
             destinationWalletId: null,
             destinationAmount: null,
             categoryId: 1,
+            categoryIds: [1],
             occurredAt: '2026-12-03T14:25',
             note: 'Bún bò',
             tags: [],
@@ -852,6 +857,7 @@ describe('UI Components', () => {
             categoryName: 'Ăn uống',
             categoryColor: '#f97316',
             categoryIcon: 'Utensils',
+            categories: [{ id: 1, name: 'Ăn uống', color: '#f97316', icon: 'Utensils' }],
             primaryAmount: 55000,
           },
         ]),
@@ -979,5 +985,98 @@ describe('UI Components', () => {
       }),
     );
     expect(summarySpy.mock.calls.length).toBeGreaterThanOrEqual(callsBeforeInvalid);
+  });
+
+  it('TransactionModal allows selecting multiple categories and requires at least one category', async () => {
+    const createSpy = vi.fn().mockResolvedValue({});
+    window.api = createMockApi({
+      categories: {
+        list: vi.fn().mockResolvedValue([
+          {
+            id: 1,
+            name: 'Ăn uống',
+            kind: 'expense',
+            icon: 'Utensils',
+            color: '#f97316',
+            isDefault: true,
+            isArchived: false,
+            transactionCount: 0,
+          },
+          {
+            id: 2,
+            name: 'Người yêu',
+            kind: 'expense',
+            icon: 'Heart',
+            color: '#e11d48',
+            isDefault: false,
+            isArchived: false,
+            transactionCount: 0,
+          },
+        ]),
+        create: vi.fn(),
+        update: vi.fn(),
+        archive: vi.fn(),
+        remove: vi.fn(),
+      },
+      transactions: {
+        list: vi.fn().mockResolvedValue([]),
+        listTags: vi.fn().mockResolvedValue([]),
+        create: createSpy,
+        update: vi.fn(),
+        duplicate: vi.fn(),
+        remove: vi.fn(),
+        suggest: vi.fn().mockResolvedValue({ categoryId: null, categoryIds: [], tags: [] }),
+      },
+    });
+
+    const { useApp } = await import('../../src/renderer/context/AppContext');
+    function NewLauncher() {
+      const { openNewTxModal, isLoading } = useApp();
+      const launched = React.useRef(false);
+      React.useEffect(() => {
+        if (!isLoading && !launched.current) {
+          launched.current = true;
+          openNewTxModal();
+        }
+      }, [isLoading, openNewTxModal]);
+      return null;
+    }
+
+    render(
+      <AppProvider>
+        <NewLauncher />
+        <TransactionModal />
+      </AppProvider>,
+    );
+
+    const foodChip = await screen.findByRole('button', { name: 'Ăn uống' });
+    const loveChip = await screen.findByRole('button', { name: 'Người yêu' });
+    expect(foodChip).toHaveAttribute('aria-pressed', 'true');
+    expect(loveChip).toHaveAttribute('aria-pressed', 'false');
+
+    const inputs = screen.getAllByRole('textbox') as HTMLInputElement[];
+    fireEvent.change(inputs[0], { target: { value: '120000' } });
+
+    // Uncheck default category -> shows validation & blocks submit
+    fireEvent.click(foodChip);
+    expect(await screen.findByText('Chọn ít nhất 1 danh mục')).toBeInTheDocument();
+    const submitBtn = screen.getByRole('button', { name: 'Thêm' });
+    fireEvent.click(submitBtn);
+    expect(createSpy).not.toHaveBeenCalled();
+
+    // Select BOTH Ăn uống and Người yêu -> submits both categoryIds
+    fireEvent.click(foodChip);
+    fireEvent.click(loveChip);
+    fireEvent.click(submitBtn);
+
+    await waitFor(() =>
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          amount: 120000,
+          categoryId: 1,
+          categoryIds: [1, 2],
+        }),
+      ),
+    );
   });
 });

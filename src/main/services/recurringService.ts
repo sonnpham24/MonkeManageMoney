@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
 import { runInTransaction, type Db } from '../db/database';
 import { getWalletById } from '../repositories/walletRepo';
-import { getCategoryById } from '../repositories/categoryRepo';
+import { getCategoryById, listCategories } from '../repositories/categoryRepo';
 import { createTransaction, normalizeTags } from './transactionService';
+import { normalizeCategoryIdList, parseCategoryIdsJson } from '../../shared/categoryUtils';
 import { advanceDueDate, isValidIsoDate, isValidTimeStr, toLocalDateStr } from '../../shared/dateUtils';
 import type {
+  CategorySummary,
   CreateRecurringRuleInput,
   PendingRecurring,
   RecurringFrequency,
@@ -22,6 +24,7 @@ interface RuleRow {
   destination_wallet_id: number | null;
   destination_amount: number | null;
   category_id: number | null;
+  category_ids_json: string | null;
   note: string;
   tags_json: string;
   frequency: RecurringFrequency;
@@ -33,7 +36,16 @@ interface RuleRow {
   category_name: string | null;
 }
 
-function mapRuleRow(row: RuleRow): RecurringRule {
+function loadCategorySummaryMap(db: Db): Map<number, CategorySummary> {
+  return new Map(
+    listCategories(db, true).map((c) => [
+      c.id,
+      { id: c.id, name: c.name, color: c.color, icon: c.icon },
+    ]),
+  );
+}
+
+function mapRuleRow(row: RuleRow, catMap: Map<number, CategorySummary>): RecurringRule {
   let tags: string[] = [];
   try {
     const parsed = JSON.parse(row.tags_json);
@@ -41,6 +53,10 @@ function mapRuleRow(row: RuleRow): RecurringRule {
   } catch {
     tags = [];
   }
+  const categoryIds = parseCategoryIdsJson(row.category_ids_json, row.category_id);
+  const categories = categoryIds
+    .map((id) => catMap.get(id))
+    .filter((c): c is CategorySummary => Boolean(c));
   return {
     id: row.id,
     type: row.type,
@@ -48,7 +64,8 @@ function mapRuleRow(row: RuleRow): RecurringRule {
     walletId: row.wallet_id,
     destinationWalletId: row.destination_wallet_id,
     destinationAmount: row.destination_amount,
-    categoryId: row.category_id,
+    categoryId: categoryIds[0] ?? row.category_id,
+    categoryIds,
     note: row.note,
     tags,
     frequency: row.frequency,
@@ -57,7 +74,9 @@ function mapRuleRow(row: RuleRow): RecurringRule {
     isActive: row.is_active === 1,
     walletName: row.wallet_name,
     destinationWalletName: row.dest_wallet_name,
-    categoryName: row.category_name,
+    categoryName:
+      categories.length > 0 ? categories.map((c) => c.name).join(', ') : row.category_name,
+    categories,
   };
 }
 
@@ -73,19 +92,20 @@ const RULE_SELECT = `
 `;
 
 export function listRecurringRules(db: Db): RecurringRule[] {
+  const catMap = loadCategorySummaryMap(db);
   const rows = db
     .prepare(
       `${RULE_SELECT} WHERE r.deleted_at IS NULL ORDER BY r.is_active DESC, r.next_due_date ASC, r.id DESC`,
     )
     .all() as unknown as RuleRow[];
-  return rows.map(mapRuleRow);
+  return rows.map((r) => mapRuleRow(r, catMap));
 }
 
 export function getRecurringRuleById(db: Db, id: number): RecurringRule | null {
   const row = db
     .prepare(`${RULE_SELECT} WHERE r.id = ? AND r.deleted_at IS NULL`)
     .get(id) as unknown as RuleRow | undefined;
-  return row ? mapRuleRow(row) : null;
+  return row ? mapRuleRow(row, loadCategorySummaryMap(db)) : null;
 }
 
 function validateRuleInput(db: Db, input: CreateRecurringRuleInput) {
@@ -94,6 +114,7 @@ function validateRuleInput(db: Db, input: CreateRecurringRuleInput) {
   if (!Number.isFinite(input.amount) || input.amount <= 0) {
     throw new Error('Amount must be greater than 0');
   }
+  let categoryIds: number[] = [];
   if (input.type === 'transfer') {
     if (!input.destinationWalletId || input.destinationWalletId === input.walletId) {
       throw new Error('Destination wallet must differ from source wallet');
@@ -101,9 +122,12 @@ function validateRuleInput(db: Db, input: CreateRecurringRuleInput) {
     const dest = getWalletById(db, input.destinationWalletId);
     if (!dest) throw new Error('Destination wallet not found');
   } else {
-    if (!input.categoryId) throw new Error('Category is required');
-    const cat = getCategoryById(db, input.categoryId);
-    if (!cat || cat.kind !== input.type) throw new Error('Invalid category');
+    categoryIds = normalizeCategoryIdList(input.categoryIds, input.categoryId);
+    if (categoryIds.length === 0) throw new Error('Category is required');
+    for (const cid of categoryIds) {
+      const cat = getCategoryById(db, cid);
+      if (!cat || cat.kind !== input.type) throw new Error('Invalid category');
+    }
   }
   if (!isValidIsoDate(input.nextDueDate)) {
     throw new Error('Invalid next due date');
@@ -119,7 +143,8 @@ function validateRuleInput(db: Db, input: CreateRecurringRuleInput) {
     walletId: input.walletId,
     destinationWalletId: input.type === 'transfer' ? (input.destinationWalletId ?? null) : null,
     destinationAmount: input.type === 'transfer' ? (input.destinationAmount ?? input.amount) : null,
-    categoryId: input.type === 'transfer' ? null : (input.categoryId ?? null),
+    categoryId: input.type === 'transfer' ? null : (categoryIds[0] ?? null),
+    categoryIds: input.type === 'transfer' ? [] : categoryIds,
     note: (input.note ?? '').trim(),
     tags: normalizeTags(input.tags),
     frequency: input.frequency,
@@ -134,8 +159,8 @@ export function createRecurringRule(db: Db, input: CreateRecurringRuleInput): Re
   const res = db
     .prepare(
       `INSERT INTO recurring_rules
-        (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, note, tags_json, frequency, next_due_date, time_of_day, is_active, sync_id, updated_at, deleted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL)`,
+        (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, category_ids_json, note, tags_json, frequency, next_due_date, time_of_day, is_active, sync_id, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL)`,
     )
     .run(
       resolved.type,
@@ -144,6 +169,7 @@ export function createRecurringRule(db: Db, input: CreateRecurringRuleInput): Re
       resolved.destinationWalletId,
       resolved.destinationAmount,
       resolved.categoryId,
+      JSON.stringify(resolved.categoryIds),
       resolved.note,
       JSON.stringify(resolved.tags),
       resolved.frequency,
@@ -163,7 +189,7 @@ export function updateRecurringRule(db: Db, input: UpdateRecurringRuleInput): Re
   db.prepare(
     `UPDATE recurring_rules SET
       type = ?, amount = ?, wallet_id = ?, destination_wallet_id = ?, destination_amount = ?,
-      category_id = ?, note = ?, tags_json = ?, frequency = ?, next_due_date = ?, time_of_day = ?, is_active = ?, updated_at = ?
+      category_id = ?, category_ids_json = ?, note = ?, tags_json = ?, frequency = ?, next_due_date = ?, time_of_day = ?, is_active = ?, updated_at = ?
      WHERE id = ?`,
   ).run(
     resolved.type,
@@ -172,6 +198,7 @@ export function updateRecurringRule(db: Db, input: UpdateRecurringRuleInput): Re
     resolved.destinationWalletId,
     resolved.destinationAmount,
     resolved.categoryId,
+    JSON.stringify(resolved.categoryIds),
     resolved.note,
     JSON.stringify(resolved.tags),
     resolved.frequency,
@@ -215,6 +242,7 @@ export function syncDueRecurring(db: Db, todayStr: string = toLocalDateStr(new D
         destination_wallet_id: number | null;
         destination_amount: number | null;
         category_id: number | null;
+        category_ids_json: string | null;
         note: string;
         tags_json: string;
         frequency: RecurringFrequency;
@@ -236,7 +264,10 @@ export function syncDueRecurring(db: Db, todayStr: string = toLocalDateStr(new D
       const destWallet = rule.destination_wallet_id
         ? getWalletById(db, rule.destination_wallet_id)
         : null;
-      const cat = rule.category_id ? getCategoryById(db, rule.category_id) : null;
+      const ruleCatIds = parseCategoryIdsJson(rule.category_ids_json, rule.category_id);
+      const cats = ruleCatIds
+        .map((cid) => getCategoryById(db, cid))
+        .filter((c): c is NonNullable<typeof c> => Boolean(c));
 
       let tags: string[] = [];
       try {
@@ -258,8 +289,10 @@ export function syncDueRecurring(db: Db, todayStr: string = toLocalDateStr(new D
           destinationWalletId: rule.destination_wallet_id,
           destinationWalletName: destWallet ? destWallet.name : null,
           destinationAmount: rule.destination_amount,
-          categoryId: rule.category_id,
-          categoryName: cat ? cat.name : null,
+          categoryId: ruleCatIds[0] ?? rule.category_id,
+          categoryIds: ruleCatIds,
+          categoryName: cats.length > 0 ? cats.map((c) => c.name).join(', ') : null,
+          categoryNames: cats.map((c) => c.name),
           note: rule.note,
           tags,
           frequency: rule.frequency,
@@ -325,6 +358,7 @@ export function approvePendingRecurring(db: Db, pendingId: number): TransactionW
       destinationWalletId: snapshot.destinationWalletId,
       destinationAmount: snapshot.destinationAmount,
       categoryId: snapshot.categoryId,
+      categoryIds: snapshot.categoryIds ?? (snapshot.categoryId ? [snapshot.categoryId] : []),
       occurredAt: `${row.due_date}T${snapshot.timeOfDay || '09:00'}`,
       note: snapshot.note,
       tags: snapshot.tags,

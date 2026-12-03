@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { Db } from '../db/database';
 import { getSettings } from '../repositories/settingsRepo';
 import { isValidMonthStr } from '../../shared/dateUtils';
+import { parseCategoryIdsJson } from '../../shared/categoryUtils';
 import { roundMoney, toPrimaryCurrency } from '../../shared/currency';
 import type {
   Budget,
@@ -116,13 +117,14 @@ export function listBudgetStatuses(db: Db, month: string): BudgetStatus[] {
 
   const expenseRows = db
     .prepare(
-      `SELECT t.category_id, t.amount, w.exchange_rate
+      `SELECT t.category_id, t.category_ids_json, t.amount, w.exchange_rate
        FROM transactions t
        JOIN wallets w ON w.id = t.wallet_id
        WHERE t.deleted_at IS NULL AND t.type = 'expense' AND t.occurred_at >= ? AND t.occurred_at <= ?`,
     )
     .all(dateFrom, dateTo) as Array<{
       category_id: number | null;
+      category_ids_json: string | null;
       amount: number;
       exchange_rate: number;
     }>;
@@ -133,9 +135,9 @@ export function listBudgetStatuses(db: Db, month: string): BudgetStatus[] {
   for (const row of expenseRows) {
     const primary = toPrimaryCurrency(row.amount, row.exchange_rate, settings.primaryCurrency);
     totalSpent = roundMoney(totalSpent + primary, settings.primaryCurrency);
-    if (row.category_id != null) {
-      const prev = spentByCategory.get(row.category_id) ?? 0;
-      spentByCategory.set(row.category_id, roundMoney(prev + primary, settings.primaryCurrency));
+    for (const cid of parseCategoryIdsJson(row.category_ids_json, row.category_id)) {
+      const prev = spentByCategory.get(cid) ?? 0;
+      spentByCategory.set(cid, roundMoney(prev + primary, settings.primaryCurrency));
     }
   }
 

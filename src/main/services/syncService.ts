@@ -1,5 +1,6 @@
 import { runInTransaction, type Db } from '../db/database';
 import { getSettings, updateSettings } from '../repositories/settingsRepo';
+import { parseCategoryIdsJson } from '../../shared/categoryUtils';
 import { mergeSyncDatasets } from '../../shared/syncEngine';
 import type {
   CategoryKind,
@@ -56,6 +57,7 @@ export function exportSyncDataset(db: Db): SyncDataset {
     destination_wallet_id: number | null;
     destination_amount: number | null;
     category_id: number | null;
+    category_ids_json: string | null;
     occurred_at: string;
     note: string;
     tags_json: string;
@@ -84,6 +86,7 @@ export function exportSyncDataset(db: Db): SyncDataset {
     destination_wallet_id: number | null;
     destination_amount: number | null;
     category_id: number | null;
+    category_ids_json: string | null;
     note: string;
     tags_json: string;
     frequency: RecurringFrequency;
@@ -146,6 +149,9 @@ export function exportSyncDataset(db: Db): SyncDataset {
       } catch {
         tags = [];
       }
+      const catSyncIds = parseCategoryIdsJson(t.category_ids_json, t.category_id)
+        .map((cid) => catIdToSync.get(cid))
+        .filter((s): s is string => Boolean(s));
       return {
         syncId: t.sync_id,
         updatedAt: t.updated_at,
@@ -157,7 +163,8 @@ export function exportSyncDataset(db: Db): SyncDataset {
           ? (walletIdToSync.get(t.destination_wallet_id) ?? null)
           : null,
         destinationAmount: t.destination_amount,
-        categorySyncId: t.category_id ? (catIdToSync.get(t.category_id) ?? null) : null,
+        categorySyncId: catSyncIds[0] ?? null,
+        categorySyncIds: catSyncIds,
         occurredAt: t.occurred_at,
         note: t.note,
         tags,
@@ -185,6 +192,9 @@ export function exportSyncDataset(db: Db): SyncDataset {
       } catch {
         tags = [];
       }
+      const catSyncIds = parseCategoryIdsJson(r.category_ids_json, r.category_id)
+        .map((cid) => catIdToSync.get(cid))
+        .filter((s): s is string => Boolean(s));
       return {
         syncId: r.sync_id,
         updatedAt: r.updated_at,
@@ -196,7 +206,8 @@ export function exportSyncDataset(db: Db): SyncDataset {
           ? (walletIdToSync.get(r.destination_wallet_id) ?? null)
           : null,
         destinationAmount: r.destination_amount,
-        categorySyncId: r.category_id ? (catIdToSync.get(r.category_id) ?? null) : null,
+        categorySyncId: catSyncIds[0] ?? null,
+        categorySyncIds: catSyncIds,
         note: r.note,
         tags,
         frequency: r.frequency,
@@ -224,6 +235,13 @@ export function exportSyncDataset(db: Db): SyncDataset {
             ? (walletIdToSync.get(snap.destinationWalletId) ?? null)
             : null,
           categorySyncId: snap.categoryId ? (catIdToSync.get(snap.categoryId) ?? null) : null,
+          categorySyncIds: Array.isArray(snap.categoryIds)
+            ? snap.categoryIds
+                .map((cid: number) => catIdToSync.get(cid))
+                .filter((s: string | undefined): s is string => Boolean(s))
+            : snap.categoryId && catIdToSync.has(snap.categoryId)
+              ? [catIdToSync.get(snap.categoryId)!]
+              : [],
         },
       };
     });
@@ -321,8 +339,8 @@ export function applyIncomingSyncDataset(
 
     const upsertRule = db.prepare(`
       INSERT INTO recurring_rules
-        (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, note, tags_json, frequency, next_due_date, time_of_day, is_active, sync_id, updated_at, deleted_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, category_ids_json, note, tags_json, frequency, next_due_date, time_of_day, is_active, sync_id, updated_at, deleted_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(sync_id) DO UPDATE SET
         type = excluded.type,
         amount = excluded.amount,
@@ -330,6 +348,7 @@ export function applyIncomingSyncDataset(
         destination_wallet_id = excluded.destination_wallet_id,
         destination_amount = excluded.destination_amount,
         category_id = excluded.category_id,
+        category_ids_json = excluded.category_ids_json,
         note = excluded.note,
         tags_json = excluded.tags_json,
         frequency = excluded.frequency,
@@ -345,14 +364,23 @@ export function applyIncomingSyncDataset(
       const destId = r.destinationWalletSyncId
         ? (walletSyncToId.get(r.destinationWalletSyncId) ?? null)
         : null;
-      const catId = r.categorySyncId ? (catSyncToId.get(r.categorySyncId) ?? null) : null;
+      const incomingCatSyncs =
+        r.categorySyncIds && r.categorySyncIds.length > 0
+          ? r.categorySyncIds
+          : r.categorySyncId
+            ? [r.categorySyncId]
+            : [];
+      const resolvedCatIds = incomingCatSyncs
+        .map((s) => catSyncToId.get(s))
+        .filter((id): id is number => id != null);
       upsertRule.run(
         r.type,
         r.amount,
         wId,
         destId,
         r.destinationAmount,
-        catId,
+        resolvedCatIds[0] ?? null,
+        JSON.stringify(resolvedCatIds),
         r.note,
         JSON.stringify(r.tags),
         r.frequency,
@@ -397,8 +425,8 @@ export function applyIncomingSyncDataset(
 
     const upsertTx = db.prepare(`
       INSERT INTO transactions
-        (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, occurred_at, note, tags_json, recurring_id, created_at, updated_at, sync_id, deleted_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, category_ids_json, occurred_at, note, tags_json, recurring_id, created_at, updated_at, sync_id, deleted_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(sync_id) DO UPDATE SET
         type = excluded.type,
         amount = excluded.amount,
@@ -406,6 +434,7 @@ export function applyIncomingSyncDataset(
         destination_wallet_id = excluded.destination_wallet_id,
         destination_amount = excluded.destination_amount,
         category_id = excluded.category_id,
+        category_ids_json = excluded.category_ids_json,
         occurred_at = excluded.occurred_at,
         note = excluded.note,
         tags_json = excluded.tags_json,
@@ -419,7 +448,15 @@ export function applyIncomingSyncDataset(
       const destId = t.destinationWalletSyncId
         ? (walletSyncToId.get(t.destinationWalletSyncId) ?? null)
         : null;
-      const catId = t.categorySyncId ? (catSyncToId.get(t.categorySyncId) ?? null) : null;
+      const incomingCatSyncs =
+        t.categorySyncIds && t.categorySyncIds.length > 0
+          ? t.categorySyncIds
+          : t.categorySyncId
+            ? [t.categorySyncId]
+            : [];
+      const resolvedCatIds = incomingCatSyncs
+        .map((s) => catSyncToId.get(s))
+        .filter((id): id is number => id != null);
       const recId = t.recurringSyncId ? (ruleSyncToId.get(t.recurringSyncId) ?? null) : null;
       upsertTx.run(
         t.type,
@@ -427,7 +464,8 @@ export function applyIncomingSyncDataset(
         wId,
         destId,
         t.destinationAmount,
-        catId,
+        resolvedCatIds[0] ?? null,
+        JSON.stringify(resolvedCatIds),
         t.occurredAt,
         t.note,
         JSON.stringify(t.tags),
@@ -462,6 +500,14 @@ export function applyIncomingSyncDataset(
       const resolvedCatId = p.snapshot.categorySyncId
         ? (catSyncToId.get(p.snapshot.categorySyncId) ?? null)
         : p.snapshot.categoryId;
+      const resolvedCatIds =
+        p.snapshot.categorySyncIds && p.snapshot.categorySyncIds.length > 0
+          ? p.snapshot.categorySyncIds
+              .map((s) => catSyncToId.get(s))
+              .filter((id): id is number => id != null)
+          : resolvedCatId != null
+            ? [resolvedCatId]
+            : [];
 
       upsertPending.run(
         ruleId,
@@ -471,7 +517,8 @@ export function applyIncomingSyncDataset(
           ...p.snapshot,
           walletId: resolvedWalletId,
           destinationWalletId: resolvedDestId,
-          categoryId: resolvedCatId,
+          categoryId: resolvedCatIds[0] ?? resolvedCatId,
+          categoryIds: resolvedCatIds,
         }),
         p.syncId,
         p.updatedAt,

@@ -250,5 +250,26 @@ describe('LAN 2-Way Sync & SQLite Sync Migration Integration', () => {
     expect(desktopAfterDelete.currentBalance).toBe(850000);
     expect(mobileAfterDelete.currentBalance).toBe(850000);
     expect(listTransactions(db).map((t) => t.note)).not.toContain('Phone Boba');
+
+    // Step D: Multi-category transaction on Desktop syncs all categories cleanly to Mobile
+    const secondExpenseCat = expenseCats[1];
+    expect(secondExpenseCat).toBeDefined();
+    createTransaction(db, {
+      type: 'expense',
+      amount: 40000,
+      walletId: pcWallet.id,
+      categoryIds: [pcFoodCat.id, secondExpenseCat.id],
+      occurredAt: '2026-12-03T18:00',
+      note: 'Multi Cat Date',
+      tags: [],
+    });
+    await mobile.sync.syncWithPeer(baseUrl, status.token!);
+
+    const syncedMulti = (await mobile.transactions.list()).find((t) => t.note === 'Multi Cat Date');
+    expect(syncedMulti).toBeDefined();
+    expect(syncedMulti!.categories.map((c) => c.name)).toEqual([
+      pcFoodCat.name,
+      secondExpenseCat.name,
+    ]);
   });
 });

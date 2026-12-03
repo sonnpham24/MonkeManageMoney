@@ -198,6 +198,7 @@ export function previewTransactionImport(
     let destinationWalletName: string | null = null;
     let destinationAmount: number | null = null;
     let categoryName: string | null = null;
+    let categoryNames: string[] = [];
 
     if (type === 'transfer') {
       const destWallet = walletByName.get(rawDestWallet.trim().toLowerCase());
@@ -231,10 +232,11 @@ export function previewTransactionImport(
         destinationAmount = parsedDestAmt;
       }
     } else {
-      const matchedCat = categories.find(
-        (c) => c.kind === type && c.name.trim().toLowerCase() === rawCategory.trim().toLowerCase(),
-      );
-      if (!matchedCat) {
+      const requestedCatNames = rawCategory
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean);
+      if (requestedCatNames.length === 0) {
         return {
           rowNumber,
           valid: false,
@@ -242,7 +244,25 @@ export function previewTransactionImport(
           parsed: null,
         };
       }
-      categoryName = matchedCat.name;
+      const matchedCats: typeof categories = [];
+      for (const reqName of requestedCatNames) {
+        const found = categories.find(
+          (c) => c.kind === type && c.name.trim().toLowerCase() === reqName.toLowerCase(),
+        );
+        if (!found) {
+          return {
+            rowNumber,
+            valid: false,
+            error: `Category not found for ${type}: "${reqName}"`,
+            parsed: null,
+          };
+        }
+        if (!matchedCats.some((m) => m.id === found.id)) {
+          matchedCats.push(found);
+        }
+      }
+      categoryNames = matchedCats.map((c) => c.name);
+      categoryName = categoryNames.join(', ');
     }
 
     const tags = rawTags
@@ -262,6 +282,7 @@ export function previewTransactionImport(
         destinationWalletName,
         destinationAmount,
         categoryName,
+        categoryNames,
         note: rawNote.trim(),
         tags,
       },
@@ -293,11 +314,19 @@ export function commitTransactionImport(
       const destWallet = p.destinationWalletName
         ? walletByName.get(p.destinationWalletName.toLowerCase())
         : undefined;
-      const cat = p.categoryName
-        ? categories.find(
-            (c) => c.kind === p.type && c.name.trim().toLowerCase() === p.categoryName!.toLowerCase(),
-          )
-        : undefined;
+      const requestedNames =
+        p.categoryNames && p.categoryNames.length > 0
+          ? p.categoryNames
+          : p.categoryName
+            ? p.categoryName.split(',').map((s) => s.trim()).filter(Boolean)
+            : [];
+      const catIds = requestedNames
+        .map((name) =>
+          categories.find(
+            (c) => c.kind === p.type && c.name.trim().toLowerCase() === name.toLowerCase(),
+          )?.id,
+        )
+        .filter((id): id is number => id != null);
 
       createTransaction(db, {
         type: p.type,
@@ -305,7 +334,8 @@ export function commitTransactionImport(
         walletId: wallet.id,
         destinationWalletId: destWallet?.id ?? null,
         destinationAmount: p.destinationAmount,
-        categoryId: cat?.id ?? null,
+        categoryId: catIds[0] ?? null,
+        categoryIds: catIds,
         occurredAt: p.occurredAt,
         note: p.note,
         tags: p.tags,

@@ -403,7 +403,9 @@ export function DashboardPage() {
                     <div className="font-semibold text-stone-800 dark:text-stone-100 truncate">
                       {tx.type === 'transfer'
                         ? `${tx.walletName} → ${tx.destinationWalletName}`
-                        : tx.categoryName}
+                        : tx.categories && tx.categories.length > 0
+                          ? tx.categories.map((c) => c.name).join(', ')
+                          : tx.categoryName}
                     </div>
                     <div className="text-stone-400 truncate tabular-nums">
                       {formatIsoDateTimeToDmy(tx.occurredAt)} {tx.note ? `• ${tx.note}` : ''}

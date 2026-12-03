@@ -2,15 +2,17 @@ import crypto from 'node:crypto';
 import { runInTransaction, type Db } from '../db/database';
 import { getSettings } from '../repositories/settingsRepo';
 import { adjustWalletBalance, getWalletById } from '../repositories/walletRepo';
-import { getCategoryById } from '../repositories/categoryRepo';
+import { getCategoryById, listCategories } from '../repositories/categoryRepo';
 import {
   roundMoney,
   suggestTransferDestinationAmount,
   toPrimaryCurrency,
 } from '../../shared/currency';
+import { normalizeCategoryIdList, parseCategoryIdsJson } from '../../shared/categoryUtils';
 import { isValidIsoDateTime, toLocalDateTimeStr } from '../../shared/dateUtils';
 import type {
   CategoryKind,
+  CategorySummary,
   CreateTransactionInput,
   SuggestionResult,
   TransactionFilter,
@@ -27,6 +29,7 @@ interface TxJoinedRow {
   destination_wallet_id: number | null;
   destination_amount: number | null;
   category_id: number | null;
+  category_ids_json: string | null;
   occurred_at: string;
   note: string;
   tags_json: string;
@@ -66,7 +69,17 @@ export function normalizeTags(tags?: string[]): string[] {
   return out;
 }
 
-function mapTxRow(row: TxJoinedRow, primaryCurrency: string): TransactionWithDetails {
+function mapTxRow(
+  row: TxJoinedRow,
+  primaryCurrency: string,
+  catMap: Map<number, CategorySummary>,
+): TransactionWithDetails {
+  const categoryIds = parseCategoryIdsJson(row.category_ids_json, row.category_id);
+  const categories: CategorySummary[] = categoryIds
+    .map((id) => catMap.get(id))
+    .filter((c): c is CategorySummary => Boolean(c));
+  const primaryCat = categories[0];
+
   return {
     id: row.id,
     type: row.type,
@@ -74,7 +87,8 @@ function mapTxRow(row: TxJoinedRow, primaryCurrency: string): TransactionWithDet
     walletId: row.wallet_id,
     destinationWalletId: row.destination_wallet_id,
     destinationAmount: row.destination_amount,
-    categoryId: row.category_id,
+    categoryId: categoryIds[0] ?? row.category_id,
+    categoryIds,
     occurredAt: row.occurred_at,
     note: row.note,
     tags: safeParseTags(row.tags_json),
@@ -86,11 +100,22 @@ function mapTxRow(row: TxJoinedRow, primaryCurrency: string): TransactionWithDet
     walletExchangeRate: row.wallet_exchange_rate,
     destinationWalletName: row.dest_wallet_name,
     destinationWalletCurrency: row.dest_wallet_currency,
-    categoryName: row.category_name,
-    categoryColor: row.category_color,
-    categoryIcon: row.category_icon,
+    categoryName:
+      categories.length > 0 ? categories.map((c) => c.name).join(', ') : row.category_name,
+    categoryColor: primaryCat?.color ?? row.category_color,
+    categoryIcon: primaryCat?.icon ?? row.category_icon,
+    categories,
     primaryAmount: toPrimaryCurrency(row.amount, row.wallet_exchange_rate, primaryCurrency),
   };
+}
+
+function loadCategorySummaryMap(db: Db): Map<number, CategorySummary> {
+  return new Map(
+    listCategories(db, true).map((c) => [
+      c.id,
+      { id: c.id, name: c.name, color: c.color, icon: c.icon },
+    ]),
+  );
 }
 
 const TX_SELECT = `
@@ -114,7 +139,7 @@ export function getTransactionById(db: Db, id: number): TransactionWithDetails |
   const row = db
     .prepare(`${TX_SELECT} WHERE t.id = ? AND t.deleted_at IS NULL`)
     .get(id) as unknown as TxJoinedRow | undefined;
-  return row ? mapTxRow(row, settings.primaryCurrency) : null;
+  return row ? mapTxRow(row, settings.primaryCurrency, loadCategorySummaryMap(db)) : null;
 }
 
 function applyBalanceEffect(
@@ -157,7 +182,7 @@ function validateAndResolveTxInput(db: Db, input: CreateTransactionInput) {
   let destinationWalletId: number | null = null;
   let destinationWalletCurrency: string | null = null;
   let destinationAmount: number | null = null;
-  let categoryId: number | null = null;
+  let categoryIds: number[] = [];
 
   if (input.type === 'transfer') {
     if (!input.destinationWalletId) {
@@ -185,15 +210,17 @@ function validateAndResolveTxInput(db: Db, input: CreateTransactionInput) {
       throw new Error('Destination amount must be greater than 0');
     }
   } else {
-    if (!input.categoryId) {
+    categoryIds = normalizeCategoryIdList(input.categoryIds, input.categoryId);
+    if (categoryIds.length === 0) {
       throw new Error('Category is required for income/expense');
     }
-    const category = getCategoryById(db, input.categoryId);
-    if (!category) throw new Error('Category not found');
-    if (category.kind !== input.type) {
-      throw new Error('Category kind does not match transaction type');
+    for (const cid of categoryIds) {
+      const category = getCategoryById(db, cid);
+      if (!category) throw new Error('Category not found');
+      if (category.kind !== input.type) {
+        throw new Error('Category kind does not match transaction type');
+      }
     }
-    categoryId = category.id;
   }
 
   const resolvedOccurredAt = input.occurredAt || toLocalDateTimeStr(new Date());
@@ -209,7 +236,8 @@ function validateAndResolveTxInput(db: Db, input: CreateTransactionInput) {
     destinationWalletId,
     destinationWalletCurrency,
     destinationAmount,
-    categoryId,
+    categoryId: categoryIds[0] ?? null,
+    categoryIds,
     occurredAt: resolvedOccurredAt,
     note: (input.note ?? '').trim(),
     tags: normalizeTags(input.tags),
@@ -225,8 +253,8 @@ export function createTransaction(db: Db, input: CreateTransactionInput): Transa
     const res = db
       .prepare(
         `INSERT INTO transactions
-          (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, occurred_at, note, tags_json, recurring_id, created_at, updated_at, sync_id, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+          (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, category_ids_json, occurred_at, note, tags_json, recurring_id, created_at, updated_at, sync_id, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
       )
       .run(
         resolved.type,
@@ -235,6 +263,7 @@ export function createTransaction(db: Db, input: CreateTransactionInput): Transa
         resolved.destinationWalletId,
         resolved.destinationAmount,
         resolved.categoryId,
+        JSON.stringify(resolved.categoryIds),
         resolved.occurredAt,
         resolved.note,
         JSON.stringify(resolved.tags),
@@ -280,6 +309,7 @@ export function updateTransaction(db: Db, input: UpdateTransactionInput): Transa
         destination_wallet_id = ?,
         destination_amount = ?,
         category_id = ?,
+        category_ids_json = ?,
         occurred_at = ?,
         note = ?,
         tags_json = ?,
@@ -292,6 +322,7 @@ export function updateTransaction(db: Db, input: UpdateTransactionInput): Transa
       resolved.destinationWalletId,
       resolved.destinationAmount,
       resolved.categoryId,
+      JSON.stringify(resolved.categoryIds),
       resolved.occurredAt,
       resolved.note,
       JSON.stringify(resolved.tags),
@@ -343,6 +374,7 @@ export function duplicateTransaction(db: Db, id: number): TransactionWithDetails
     destinationWalletId: existing.destinationWalletId,
     destinationAmount: existing.destinationAmount,
     categoryId: existing.categoryId,
+    categoryIds: existing.categoryIds,
     occurredAt: toLocalDateTimeStr(new Date()),
     note: existing.note,
     tags: existing.tags,
@@ -370,10 +402,6 @@ export function listTransactions(db: Db, filter: TransactionFilter = {}): Transa
     clauses.push('t.type = ?');
     params.push(filter.type);
   }
-  if (filter.categoryId && filter.categoryId !== 'all') {
-    clauses.push('t.category_id = ?');
-    params.push(filter.categoryId);
-  }
   if (filter.walletId && filter.walletId !== 'all') {
     clauses.push('(t.wallet_id = ? OR t.destination_wallet_id = ?)');
     params.push(filter.walletId, filter.walletId);
@@ -382,21 +410,30 @@ export function listTransactions(db: Db, filter: TransactionFilter = {}): Transa
   const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
   const sortCol = filter.sortBy === 'amount' ? 't.amount' : 't.occurred_at';
   const sortDir = filter.sortDir === 'asc' ? 'ASC' : 'DESC';
+  const hasJsCategoryFilter = Boolean(filter.categoryId && filter.categoryId !== 'all');
+  const hasJsTagFilter = Boolean(filter.tag && filter.tag !== 'all');
 
   let sql = `${TX_SELECT} ${whereSql} ORDER BY ${sortCol} ${sortDir}, t.id DESC`;
-  if (filter.limit && filter.limit > 0 && (!filter.tag || filter.tag === 'all')) {
+  if (filter.limit && filter.limit > 0 && !hasJsCategoryFilter && !hasJsTagFilter) {
     sql += ` LIMIT ${Math.floor(filter.limit)}`;
   }
 
+  const catMap = loadCategorySummaryMap(db);
   const rows = db.prepare(sql).all(...params) as unknown as TxJoinedRow[];
-  let mapped = rows.map((r) => mapTxRow(r, settings.primaryCurrency));
+  let mapped = rows.map((r) => mapTxRow(r, settings.primaryCurrency, catMap));
 
-  if (filter.tag && filter.tag !== 'all') {
-    const targetTag = filter.tag.toLowerCase();
+  if (hasJsCategoryFilter && typeof filter.categoryId === 'number') {
+    const targetCatId = filter.categoryId;
+    mapped = mapped.filter((tx) => tx.categoryIds.includes(targetCatId));
+  }
+
+  if (hasJsTagFilter) {
+    const targetTag = filter.tag!.toLowerCase();
     mapped = mapped.filter((tx) => tx.tags.some((t) => t.toLowerCase() === targetTag));
-    if (filter.limit && filter.limit > 0) {
-      mapped = mapped.slice(0, Math.floor(filter.limit));
-    }
+  }
+
+  if (filter.limit && filter.limit > 0 && (hasJsCategoryFilter || hasJsTagFilter)) {
+    mapped = mapped.slice(0, Math.floor(filter.limit));
   }
 
   return mapped;
@@ -422,17 +459,22 @@ export function suggestCategoryAndTags(
 ): SuggestionResult {
   const rows = db
     .prepare(
-      `SELECT t.category_id, t.note, t.tags_json
+      `SELECT t.category_id, t.category_ids_json, t.note, t.tags_json
        FROM transactions t
        JOIN categories c ON c.id = t.category_id
        WHERE t.deleted_at IS NULL AND c.deleted_at IS NULL AND t.type = ? AND c.is_archived = 0
        ORDER BY t.occurred_at DESC, t.id DESC
        LIMIT 150`,
     )
-    .all(type) as Array<{ category_id: number | null; note: string; tags_json: string }>;
+    .all(type) as Array<{
+    category_id: number | null;
+    category_ids_json: string | null;
+    note: string;
+    tags_json: string;
+  }>;
 
   if (rows.length === 0) {
-    return { categoryId: null, tags: [] };
+    return { categoryId: null, categoryIds: [], tags: [] };
   }
 
   const words = note
@@ -441,7 +483,10 @@ export function suggestCategoryAndTags(
     .split(/\s+/)
     .filter((w) => w.length >= 2);
 
-  const scored = new Map<number, { score: number; tagCounts: Map<string, number> }>();
+  const scored = new Map<
+    number,
+    { score: number; catIds: number[]; tagCounts: Map<string, number> }
+  >();
 
   for (const row of rows) {
     if (!row.category_id) continue;
@@ -453,7 +498,12 @@ export function suggestCategoryAndTags(
       matchWeight = matchedWords * 5;
     }
 
-    const entry = scored.get(row.category_id) ?? { score: 0, tagCounts: new Map<string, number>() };
+    const rowCatIds = parseCategoryIdsJson(row.category_ids_json, row.category_id);
+    const entry = scored.get(row.category_id) ?? {
+      score: 0,
+      catIds: rowCatIds,
+      tagCounts: new Map<string, number>(),
+    };
     entry.score += matchWeight;
     for (const tag of safeParseTags(row.tags_json)) {
       entry.tagCounts.set(tag, (entry.tagCounts.get(tag) ?? 0) + matchWeight);
@@ -462,10 +512,11 @@ export function suggestCategoryAndTags(
   }
 
   if (scored.size === 0) {
-    return { categoryId: null, tags: [] };
+    return { categoryId: null, categoryIds: [], tags: [] };
   }
 
   let bestCatId: number | null = null;
+  let bestCatIds: number[] = [];
   let bestScore = -1;
   let bestTags: string[] = [];
 
@@ -473,6 +524,7 @@ export function suggestCategoryAndTags(
     if (data.score > bestScore) {
       bestScore = data.score;
       bestCatId = catId;
+      bestCatIds = data.catIds;
       bestTags = Array.from(data.tagCounts.entries())
         .sort((a, b) => b[1] - a[1])
         .slice(0, 3)
@@ -480,6 +532,6 @@ export function suggestCategoryAndTags(
     }
   }
 
-  return { categoryId: bestCatId, tags: bestTags };
+  return { categoryId: bestCatId, categoryIds: bestCatIds, tags: bestTags };
 }
 
