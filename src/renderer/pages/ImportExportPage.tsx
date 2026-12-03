@@ -8,6 +8,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { formatIsoDateTimeToDmy } from '../../shared/dateUtils';
 import type {
   ImportMapping,
   ImportPreviewRow,
@@ -275,7 +276,11 @@ export function ImportExportPage() {
                               </span>
                             )}
                           </td>
-                          <td className="px-3 py-2">{row.parsed?.occurredAt.replace('T', ' ') ?? '-'}</td>
+                          <td className="px-3 py-2 tabular-nums">
+                            {row.parsed?.occurredAt
+                              ? formatIsoDateTimeToDmy(row.parsed.occurredAt)
+                              : '-'}
+                          </td>
                           <td className="px-3 py-2">{row.parsed?.walletName ?? '-'}</td>
                           <td className="px-3 py-2 tabular-nums">{row.parsed?.amount ?? '-'}</td>
                           <td className="px-3 py-2">{row.parsed?.note ?? '-'}</td>

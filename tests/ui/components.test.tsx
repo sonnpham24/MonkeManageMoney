@@ -825,4 +825,159 @@ describe('UI Components', () => {
       expect(syncSpy).toHaveBeenCalledWith('http://192.168.1.22:50000', 'XYZ789'),
     );
   });
+
+  it('TransactionsPage renders occurredAt in dd/mm/yyyy HH:mm format', async () => {
+    window.api = createMockApi({
+      transactions: {
+        list: vi.fn().mockResolvedValue([
+          {
+            id: 99,
+            type: 'expense',
+            amount: 55000,
+            walletId: 1,
+            destinationWalletId: null,
+            destinationAmount: null,
+            categoryId: 1,
+            occurredAt: '2026-12-03T14:25',
+            note: 'Bún bò',
+            tags: [],
+            recurringId: null,
+            createdAt: '2026-12-03T14:25',
+            updatedAt: '2026-12-03T14:25',
+            walletName: 'Tiền mặt',
+            walletCurrency: 'VND',
+            walletExchangeRate: 1,
+            destinationWalletName: null,
+            destinationWalletCurrency: null,
+            categoryName: 'Ăn uống',
+            categoryColor: '#f97316',
+            categoryIcon: 'Utensils',
+            primaryAmount: 55000,
+          },
+        ]),
+        listTags: vi.fn().mockResolvedValue([]),
+        create: vi.fn(),
+        update: vi.fn(),
+        duplicate: vi.fn(),
+        remove: vi.fn(),
+        suggest: vi.fn().mockResolvedValue({ categoryId: null, tags: [] }),
+      },
+    });
+
+    const inputRef = React.createRef<HTMLInputElement>();
+    render(
+      <AppProvider>
+        <TransactionsPage searchInputRef={inputRef} />
+      </AppProvider>,
+    );
+
+    expect(await screen.findByText('03/12/2026 14:25')).toBeInTheDocument();
+  });
+
+  it('TransactionModal uses dd/mm/yyyy input and blocks saving impossible calendar dates', async () => {
+    const createSpy = vi.fn();
+    window.api = createMockApi({
+      transactions: {
+        list: vi.fn().mockResolvedValue([]),
+        listTags: vi.fn().mockResolvedValue([]),
+        create: createSpy,
+        update: vi.fn(),
+        duplicate: vi.fn(),
+        remove: vi.fn(),
+        suggest: vi.fn().mockResolvedValue({ categoryId: null, tags: [] }),
+      },
+    });
+
+    const { useApp } = await import('../../src/renderer/context/AppContext');
+    function NewLauncher() {
+      const { openNewTxModal, isLoading } = useApp();
+      const launched = React.useRef(false);
+      React.useEffect(() => {
+        if (!isLoading && !launched.current) {
+          launched.current = true;
+          openNewTxModal();
+        }
+      }, [isLoading, openNewTxModal]);
+      return null;
+    }
+
+    render(
+      <AppProvider>
+        <NewLauncher />
+        <TransactionModal />
+      </AppProvider>,
+    );
+
+    const dateInput = (await screen.findByLabelText('Ngày')) as HTMLInputElement;
+    expect(dateInput.value).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
+
+    const inputs = screen.getAllByRole('textbox') as HTMLInputElement[];
+    fireEvent.change(inputs[0], { target: { value: '50000' } });
+
+    // Type impossible date 31/02/2026
+    fireEvent.change(dateInput, { target: { value: '31/02/2026' } });
+    expect(await screen.findByText('Ngày không hợp lệ (dd/mm/yyyy)')).toBeInTheDocument();
+
+    const submitBtn = screen.getByRole('button', { name: 'Thêm' });
+    fireEvent.click(submitBtn);
+    expect(createSpy).not.toHaveBeenCalled();
+
+    // Fix date to valid dd/mm/yyyy -> succeeds
+    fireEvent.change(dateInput, { target: { value: '03/12/2026' } });
+    fireEvent.click(submitBtn);
+    await waitFor(() =>
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          occurredAt: expect.stringMatching(/^2026-12-03T\d{2}:\d{2}$/),
+        }),
+      ),
+    );
+  });
+
+  it('DashboardPage custom range rejects inverted dates (Từ ngày > Đến ngày)', async () => {
+    const summarySpy = vi.fn().mockResolvedValue({
+      dateFrom: '2026-12-01T00:00',
+      dateTo: '2026-12-31T23:59',
+      totalBalancePrimary: 100000,
+      totalIncomePrimary: 0,
+      totalExpensePrimary: 0,
+      netPrimary: 0,
+      wallets: [],
+      categoryBreakdown: [],
+      trend: [],
+      tagStats: [],
+      recentTransactions: [],
+    });
+    window.api = createMockApi({
+      dashboard: { getSummary: summarySpy },
+    });
+
+    render(
+      <AppProvider>
+        <DashboardPage />
+      </AppProvider>,
+    );
+
+    const customBtn = await screen.findByRole('button', { name: 'Tùy chọn' });
+    fireEvent.click(customBtn);
+
+    const dateInputs = screen.getAllByPlaceholderText('dd/mm/yyyy') as HTMLInputElement[];
+    const callsBeforeInvalid = summarySpy.mock.calls.length;
+
+    // Set end date earlier than start date (01/12/2026 when start is today or later; set start first to 10/12/2026 then end to 05/12/2026)
+    fireEvent.change(dateInputs[0], { target: { value: '10/12/2026' } });
+    fireEvent.change(dateInputs[1], { target: { value: '05/12/2026' } });
+
+    expect(
+      await screen.findByText('Từ ngày không được lớn hơn Đến ngày'),
+    ).toBeInTheDocument();
+    // Should NOT query summary with inverted range 2026-12-10 -> 2026-12-05
+    expect(summarySpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        dateFrom: '2026-12-10',
+        dateTo: '2026-12-05',
+      }),
+    );
+    expect(summarySpy.mock.calls.length).toBeGreaterThanOrEqual(callsBeforeInvalid);
+  });
 });

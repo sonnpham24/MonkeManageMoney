@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Sparkles, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { QuickAmountInput } from './QuickAmountInput';
+import { DateInput } from './DateInput';
 import { formatMoney, suggestTransferDestinationAmount } from '../../shared/currency';
-import { toLocalDateStr } from '../../shared/dateUtils';
+import { isValidIsoDate, isValidTimeStr, toLocalDateStr } from '../../shared/dateUtils';
 import type { CategoryKind, SuggestionResult, TransactionType } from '../../shared/types';
 
 export function TransactionModal() {
@@ -32,6 +33,7 @@ export function TransactionModal() {
   const [destAmountEdited, setDestAmountEdited] = useState<boolean>(false);
   const [categoryId, setCategoryId] = useState<number>(0);
   const [dateStr, setDateStr] = useState<string>(toLocalDateStr(new Date()));
+  const [dateValid, setDateValid] = useState<boolean>(true);
   const [timeStr, setTimeStr] = useState<string>('09:00');
   const [note, setNote] = useState<string>('');
   const [tagsText, setTagsText] = useState<string>('');
@@ -55,6 +57,7 @@ export function TransactionModal() {
 
   const buildPayload = useCallback(() => {
     if (!amount || amount <= 0 || !walletId) return null;
+    if (!dateValid || !isValidIsoDate(dateStr) || !isValidTimeStr(timeStr)) return null;
     if (type === 'transfer') {
       if (!destWalletId || destWalletId === walletId || !destAmount || destAmount <= 0) return null;
     } else if (!categoryId) {
@@ -72,11 +75,11 @@ export function TransactionModal() {
       destinationWalletId: type === 'transfer' ? destWalletId : null,
       destinationAmount: type === 'transfer' ? destAmount : null,
       categoryId: type === 'transfer' ? null : categoryId,
-      occurredAt: `${dateStr}T${timeStr || '09:00'}`,
+      occurredAt: `${dateStr}T${timeStr}`,
       note: note.trim(),
       tags,
     };
-  }, [amount, walletId, type, destWalletId, destAmount, categoryId, dateStr, timeStr, note, tagsText]);
+  }, [amount, walletId, type, destWalletId, destAmount, categoryId, dateStr, dateValid, timeStr, note, tagsText]);
 
   useEffect(() => {
     if (!txModalState.open) {
@@ -108,6 +111,7 @@ export function TransactionModal() {
       setDestAmountEdited(true);
       setCategoryId(editing.categoryId ?? 0);
       setDateStr(initDate);
+      setDateValid(isValidIsoDate(initDate));
       setTimeStr(initTime);
       setNote(editing.note);
       setTagsText(initTagsText);
@@ -140,6 +144,7 @@ export function TransactionModal() {
       const firstExpCat = categories.find((c) => !c.isArchived && c.kind === 'expense')?.id ?? 0;
       setCategoryId(firstExpCat);
       setDateStr(toLocalDateStr(now));
+      setDateValid(true);
       setTimeStr(
         `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
       );
@@ -302,6 +307,14 @@ export function TransactionModal() {
       }
     } else if (!categoryId) {
       setError('Category is required');
+      return;
+    }
+    if (!dateValid || !isValidIsoDate(dateStr)) {
+      setError(dict.transactions.invalidDate);
+      return;
+    }
+    if (!isValidTimeStr(timeStr)) {
+      setError(dict.transactions.invalidTime);
       return;
     }
 
@@ -503,12 +516,12 @@ export function TransactionModal() {
               <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
                 {dict.transactions.date}
               </label>
-              <input
-                type="date"
+              <DateInput
                 value={dateStr}
-                onChange={(e) => setDateStr(e.target.value)}
-                required
-                className="w-full rounded-lg border border-stone-300 dark:border-[#342C26] bg-white dark:bg-[#14110F] px-3 py-2 text-sm"
+                onChange={setDateStr}
+                onValidityChange={(valid) => setDateValid(valid)}
+                invalidErrorText={dict.transactions.invalidDate}
+                ariaLabel={dict.transactions.date}
               />
             </div>
             <div>

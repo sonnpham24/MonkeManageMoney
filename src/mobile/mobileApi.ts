@@ -4,7 +4,20 @@ import {
   suggestTransferDestinationAmount,
   toPrimaryCurrency,
 } from '../shared/currency';
-import { advanceDueDate, getPeriodBounds, toLocalDateStr, toLocalDateTimeStr } from '../shared/dateUtils';
+import {
+  advanceDueDate,
+  formatIsoDateTimeToDmy,
+  formatIsoToDm,
+  formatMonthToMy,
+  getPeriodBounds,
+  isValidIsoDate,
+  isValidIsoDateTime,
+  isValidMonthStr,
+  isValidTimeStr,
+  normalizeImportDateTime,
+  toLocalDateStr,
+  toLocalDateTimeStr,
+} from '../shared/dateUtils';
 import { mergeSyncDatasets, recomputeWalletBalances } from '../shared/syncEngine';
 import {
   createInitialMobileState,
@@ -309,9 +322,8 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
       const rawNote = mapping.note ? (row[mapping.note] ?? '').trim() : '';
       const rawTags = mapping.tags ? (row[mapping.tags] ?? '').trim() : '';
 
-      const m = rawDate.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2}))?/);
-      if (!m) return { rowNumber, valid: false, error: `Invalid date: "${rawDate}"`, parsed: null };
-      const occurredAt = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}T${(m[4] ?? '09').padStart(2, '0')}:${(m[5] ?? '00').padStart(2, '0')}`;
+      const occurredAt = normalizeImportDateTime(rawDate);
+      if (!occurredAt) return { rowNumber, valid: false, error: `Invalid date: "${rawDate}"`, parsed: null };
 
       const type: TransactionType | null =
         rawType === 'income' || rawType === 'thu'
@@ -617,6 +629,10 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
                 dest.currency,
               )
             : null;
+        const occurredAt = input.occurredAt || toLocalDateTimeStr(new Date());
+        if (!isValidIsoDateTime(occurredAt)) {
+          throw new Error('Invalid transaction date or time');
+        }
         const tx = {
           syncId: createUuid(),
           updatedAt: nowIso,
@@ -627,7 +643,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           destinationWalletSyncId: dest?.syncId ?? null,
           destinationAmount: destAmt,
           categorySyncId: cat?.syncId ?? null,
-          occurredAt: input.occurredAt || toLocalDateTimeStr(new Date()),
+          occurredAt,
           note: (input.note ?? '').trim(),
           tags: normalizeTags(input.tags),
           recurringSyncId: null,
@@ -662,6 +678,9 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
               )
             : null;
         tx.categorySyncId = input.type === 'transfer' ? null : (cat?.syncId ?? null);
+        if (!isValidIsoDateTime(input.occurredAt)) {
+          throw new Error('Invalid transaction date or time');
+        }
         tx.occurredAt = input.occurredAt;
         tx.note = (input.note ?? '').trim();
         tx.tags = normalizeTags(input.tags);
@@ -760,6 +779,9 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         });
       },
       upsert: async (input: UpsertBudgetInput): Promise<Budget> => {
+        if (!isValidMonthStr(input.month)) {
+          throw new Error('Month must be valid (mm/yyyy)');
+        }
         const st = await getState();
         const cat = input.categoryId ? findById(st, st.dataset.categories, input.categoryId) : undefined;
         const catSync = cat?.syncId ?? null;
@@ -850,6 +872,13 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         const cat = input.categoryId
           ? findById(st, st.dataset.categories, input.categoryId)
           : undefined;
+        if (!isValidIsoDate(input.nextDueDate)) {
+          throw new Error('Invalid next due date');
+        }
+        const timeOfDay = input.timeOfDay || '09:00';
+        if (!isValidTimeStr(timeOfDay)) {
+          throw new Error('Invalid recurring time');
+        }
         const rule = {
           syncId: createUuid(),
           updatedAt: new Date().toISOString(),
@@ -884,6 +913,13 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         const cat = input.categoryId
           ? findById(st, st.dataset.categories, input.categoryId)
           : undefined;
+        if (!isValidIsoDate(input.nextDueDate)) {
+          throw new Error('Invalid next due date');
+        }
+        const timeOfDay = input.timeOfDay || '09:00';
+        if (!isValidTimeStr(timeOfDay)) {
+          throw new Error('Invalid recurring time');
+        }
         rule.type = input.type;
         rule.amount = input.amount;
         rule.walletSyncId = w.syncId;
@@ -1147,7 +1183,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           .sort((a, b) => a[0].localeCompare(b[0]))
           .map(([bucket, vals]) => ({
             bucket,
-            label: useMonthly ? bucket : bucket.slice(5),
+            label: useMonthly ? formatMonthToMy(bucket) : formatIsoToDm(bucket),
             incomePrimary: vals.incomePrimary,
             expensePrimary: vals.expensePrimary,
           }));
@@ -1172,7 +1208,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         const st = await getState();
         const txs = queryTransactions(st, filter);
         const rows = txs.map((tx) => ({
-          occurred_at: tx.occurredAt.replace('T', ' '),
+          occurred_at: formatIsoDateTimeToDmy(tx.occurredAt),
           type: tx.type,
           amount: tx.amount,
           wallet: tx.walletName,
@@ -1200,7 +1236,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
       downloadTemplate: async (format) => {
         const ws = XLSX.utils.json_to_sheet([
           {
-            occurred_at: '2026-12-01 12:30',
+            occurred_at: '01/12/2026 12:30',
             type: 'expense',
             amount: 55000,
             wallet: 'Tiền mặt',

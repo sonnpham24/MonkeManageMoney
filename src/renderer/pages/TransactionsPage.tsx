@@ -2,8 +2,14 @@ import { useEffect, useState } from 'react';
 import { Copy, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MonkeEmptyState } from '../components/MonkeBrand';
+import { DateInput } from '../components/DateInput';
 import { formatMoney } from '../../shared/currency';
-import { getPeriodBounds } from '../../shared/dateUtils';
+import {
+  formatIsoDateTimeToDmy,
+  getPeriodBounds,
+  toLocalDateStr,
+  validateDateRange,
+} from '../../shared/dateUtils';
 import type { PeriodPreset, TransactionType, TransactionWithDetails } from '../../shared/types';
 
 export function TransactionsPage({
@@ -27,8 +33,12 @@ export function TransactionsPage({
 
   const [search, setSearch] = useState('');
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset | 'all'>('month');
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
+  const [customFrom, setCustomFrom] = useState(toLocalDateStr(new Date()));
+  const [customTo, setCustomTo] = useState(toLocalDateStr(new Date()));
+  const [fromError, setFromError] = useState<string | null>(null);
+  const [toError, setToError] = useState<string | null>(null);
+  const fromValid = !fromError;
+  const toValid = !toError;
   const [typeFilter, setTypeFilter] = useState<TransactionType | 'all'>('all');
   const [walletFilter, setWalletFilter] = useState<number | 'all'>('all');
   const [categoryFilter, setCategoryFilter] = useState<number | 'all'>('all');
@@ -40,17 +50,17 @@ export function TransactionsPage({
   useEffect(() => {
     let dateFrom: string | undefined;
     let dateTo: string | undefined;
-    if (periodPreset !== 'all') {
-      const bounds = getPeriodBounds(
-        periodPreset,
-        new Date(),
-        customFrom || undefined,
-        customTo || undefined,
-      );
-      if (periodPreset !== 'custom' || (customFrom && customTo)) {
-        dateFrom = bounds.dateFrom;
-        dateTo = bounds.dateTo;
+    if (periodPreset === 'custom') {
+      if (!fromValid || !toValid || validateDateRange(customFrom, customTo) !== 'ok') {
+        return;
       }
+      const bounds = getPeriodBounds('custom', new Date(), customFrom, customTo);
+      dateFrom = bounds.dateFrom;
+      dateTo = bounds.dateTo;
+    } else if (periodPreset !== 'all') {
+      const bounds = getPeriodBounds(periodPreset, new Date());
+      dateFrom = bounds.dateFrom;
+      dateTo = bounds.dateTo;
     }
 
     const [sortBy, sortDir] = sortOption.split(':') as ['occurredAt' | 'amount', 'asc' | 'desc'];
@@ -78,6 +88,8 @@ export function TransactionsPage({
     periodPreset,
     customFrom,
     customTo,
+    fromValid,
+    toValid,
     typeFilter,
     walletFilter,
     categoryFilter,
@@ -206,20 +218,33 @@ export function TransactionsPage({
           </select>
 
           {periodPreset === 'custom' && (
-            <div className="flex items-center gap-2 text-xs">
-              <input
-                type="date"
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <DateInput
+                compact
+                className="w-36"
                 value={customFrom}
-                onChange={(e) => setCustomFrom(e.target.value)}
-                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
+                maxIso={customTo || undefined}
+                onChange={setCustomFrom}
+                onValidityChange={(v, err) => setFromError(v ? null : (err ?? dict.transactions.invalidDate))}
+                invalidErrorText={dict.transactions.invalidDate}
+                rangeErrorText={dict.transactions.invalidDateRange}
               />
               <span>–</span>
-              <input
-                type="date"
+              <DateInput
+                compact
+                className="w-36"
                 value={customTo}
-                onChange={(e) => setCustomTo(e.target.value)}
-                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5"
+                minIso={customFrom || undefined}
+                onChange={setCustomTo}
+                onValidityChange={(v, err) => setToError(v ? null : (err ?? dict.transactions.invalidDate))}
+                invalidErrorText={dict.transactions.invalidDate}
+                rangeErrorText={dict.transactions.invalidDateRange}
               />
+              {(fromError || toError) && (
+                <span className="text-rose-600 dark:text-rose-400 font-medium">
+                  {fromError || toError}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -261,7 +286,7 @@ export function TransactionsPage({
                 rows.map((tx) => (
                   <tr key={tx.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="px-4 py-3 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                      {tx.occurredAt.replace('T', ' ')}
+                      {formatIsoDateTimeToDmy(tx.occurredAt)}
                     </td>
                     <td className="px-4 py-3">
                       {tx.type === 'transfer' ? (

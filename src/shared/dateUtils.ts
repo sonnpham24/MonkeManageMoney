@@ -1,7 +1,183 @@
 import type { PeriodPreset, RecurringFrequency } from './types';
 
+export const MIN_VALID_YEAR = 1900;
+export const MAX_VALID_YEAR = 2100;
+
 export function pad2(n: number): string {
   return String(n).padStart(2, '0');
+}
+
+export function getDaysInMonth(year: number, month: number): number {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    return 0;
+  }
+  return new Date(year, month, 0).getDate();
+}
+
+export function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (
+    !Number.isInteger(year) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(day) ||
+    year < MIN_VALID_YEAR ||
+    year > MAX_VALID_YEAR ||
+    month < 1 ||
+    month > 12 ||
+    day < 1
+  ) {
+    return false;
+  }
+  return day <= getDaysInMonth(year, month);
+}
+
+export function isValidIsoDate(isoDate: string): boolean {
+  const m = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  return isValidCalendarDate(Number(m[1]), Number(m[2]), Number(m[3]));
+}
+
+export function isValidTimeStr(timeStr: string): boolean {
+  const m = timeStr.trim().match(/^(\d{2}):(\d{2})$/);
+  if (!m) return false;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  return hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59;
+}
+
+export function isValidIsoDateTime(isoDateTime: string): boolean {
+  const m = isoDateTime.trim().match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/);
+  if (!m) return false;
+  return isValidIsoDate(m[1]) && isValidTimeStr(m[2]);
+}
+
+export function isValidMonthStr(monthStr: string): boolean {
+  const m = monthStr.trim().match(/^(\d{4})-(\d{2})$/);
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  return y >= MIN_VALID_YEAR && y <= MAX_VALID_YEAR && mo >= 1 && mo <= 12;
+}
+
+/**
+ * Strictly parses a user-facing `dd/mm/yyyy` date string into canonical `YYYY-MM-DD`.
+ * Rejects `mm/dd/yyyy`, impossible calendar days (e.g. 31/02/2026), and out-of-range years.
+ */
+export function parseDmyToIso(input: string): string | null {
+  const m = input.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  if (!isValidCalendarDate(year, month, day)) return null;
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+/**
+ * Parses `dd/mm/yyyy` or `dd/mm/yyyy HH:mm` (or `dd/mm/yyyyTHH:mm`) strictly into `YYYY-MM-DDTHH:mm`.
+ */
+export function parseDmyDateTimeToIso(input: string): string | null {
+  const m = input.trim().match(/^(\d{1,2}\/\d{1,2}\/\d{4})(?:[T\s](\d{1,2}):(\d{1,2})(?::\d{1,2})?)?$/);
+  if (!m) return null;
+  const isoDate = parseDmyToIso(m[1]);
+  if (!isoDate) return null;
+
+  const hh = Number(m[2] ?? '9');
+  const mm = Number(m[3] ?? '0');
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return null;
+  }
+  return `${isoDate}T${pad2(hh)}:${pad2(mm)}`;
+}
+
+/**
+ * Shared CSV/Excel date parser: prioritizes strict `dd/mm/yyyy [HH:mm]` and unambiguous ISO `yyyy-mm-dd [HH:mm]`.
+ * Rejects `mm/dd/yyyy` and impossible calendar/time values.
+ */
+export function normalizeImportDateTime(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const dmy = parseDmyDateTimeToIso(trimmed);
+  if (dmy) return dmy;
+
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::\d{1,2})?)?$/);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    if (!isValidCalendarDate(year, month, day)) return null;
+    const hh = Number(isoMatch[4] ?? '9');
+    const mm = Number(isoMatch[5] ?? '0');
+    if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+      return null;
+    }
+    return `${year}-${pad2(month)}-${pad2(day)}T${pad2(hh)}:${pad2(mm)}`;
+  }
+
+  return null;
+}
+
+/**
+ * Formats canonical `YYYY-MM-DD` (or `YYYY-MM-DDTHH:mm`) into `dd/mm/yyyy`.
+ */
+export function formatIsoToDmy(isoDateOrDateTime: string): string {
+  const m = isoDateOrDateTime.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return isoDateOrDateTime;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+/**
+ * Formats canonical `YYYY-MM-DDTHH:mm` (or ISO UTC timestamp) into `dd/mm/yyyy HH:mm`.
+ */
+export function formatIsoDateTimeToDmy(isoDateTime: string): string {
+  const trimmed = isoDateTime.trim();
+  const localMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/);
+  if (localMatch && !trimmed.endsWith('Z')) {
+    return `${localMatch[3]}/${localMatch[2]}/${localMatch[1]} ${localMatch[4]}:${localMatch[5]}`;
+  }
+  const dt = new Date(trimmed);
+  if (Number.isNaN(dt.getTime())) return trimmed;
+  return `${pad2(dt.getDate())}/${pad2(dt.getMonth() + 1)}/${dt.getFullYear()} ${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
+}
+
+/**
+ * Formats canonical `YYYY-MM-DD` into `dd/mm`.
+ */
+export function formatIsoToDm(isoDate: string): string {
+  const m = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return isoDate;
+  return `${m[3]}/${m[2]}`;
+}
+
+/**
+ * Formats canonical `YYYY-MM` into `mm/yyyy`.
+ */
+export function formatMonthToMy(monthStr: string): string {
+  const m = monthStr.trim().match(/^(\d{4})-(\d{2})$/);
+  if (!m) return monthStr;
+  return `${m[2]}/${m[1]}`;
+}
+
+/**
+ * Parses `mm/yyyy` strictly into canonical `YYYY-MM`.
+ */
+export function parseMyToMonth(input: string): string | null {
+  const m = input.trim().match(/^(\d{1,2})\/(\d{4})$/);
+  if (!m) return null;
+  const month = Number(m[1]);
+  const year = Number(m[2]);
+  if (year < MIN_VALID_YEAR || year > MAX_VALID_YEAR || month < 1 || month > 12) return null;
+  return `${year}-${pad2(month)}`;
+}
+
+export function validateDateRange(
+  fromIso: string,
+  toIso: string,
+): 'ok' | 'invalid_from' | 'invalid_to' | 'inverted' {
+  if (!isValidIsoDate(fromIso)) return 'invalid_from';
+  if (!isValidIsoDate(toIso)) return 'invalid_to';
+  if (fromIso > toIso) return 'inverted';
+  return 'ok';
 }
 
 export function toLocalDateStr(date: Date): string {
@@ -25,6 +201,13 @@ export function getPeriodBounds(
   const todayStr = toLocalDateStr(referenceDate);
 
   if (preset === 'custom' && customFrom && customTo) {
+    const rangeCheck = validateDateRange(customFrom, customTo);
+    if (rangeCheck === 'invalid_from' || rangeCheck === 'invalid_to') {
+      throw new Error('Invalid custom date format');
+    }
+    if (rangeCheck === 'inverted') {
+      throw new Error('Start date cannot be after end date');
+    }
     return {
       dateFrom: `${customFrom}T00:00`,
       dateTo: `${customTo}T23:59`,
@@ -64,6 +247,9 @@ export function getPeriodBounds(
 }
 
 export function advanceDueDate(dateStr: string, frequency: RecurringFrequency): string {
+  if (!isValidIsoDate(dateStr)) {
+    throw new Error('Invalid due date');
+  }
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
 
@@ -85,4 +271,3 @@ export function advanceDueDate(dateStr: string, frequency: RecurringFrequency): 
 
   return toLocalDateStr(dt);
 }
-

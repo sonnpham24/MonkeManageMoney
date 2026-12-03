@@ -101,6 +101,9 @@ export interface I18nDict {
     applySuggestion: string;
     mustSelectDifferentWallet: string;
     amountPositive: string;
+    invalidDate: string;
+    invalidTime: string;
+    invalidDateRange: string;
   };
   wallets: {
     title: string;
@@ -364,6 +367,9 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       applySuggestion: 'Áp dụng gợi ý',
       mustSelectDifferentWallet: 'Ví nguồn và ví đích phải khác nhau',
       amountPositive: 'Số tiền phải lớn hơn 0',
+      invalidDate: 'Ngày không hợp lệ (dd/mm/yyyy)',
+      invalidTime: 'Giờ không hợp lệ (HH:mm)',
+      invalidDateRange: 'Từ ngày không được lớn hơn Đến ngày',
     },
     wallets: {
       title: 'Quản lý Ví & Nguồn tiền',
@@ -625,6 +631,9 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       applySuggestion: 'Apply suggestion',
       mustSelectDifferentWallet: 'Source and destination wallets must differ',
       amountPositive: 'Amount must be greater than 0',
+      invalidDate: 'Invalid date (dd/mm/yyyy)',
+      invalidTime: 'Invalid time (HH:mm)',
+      invalidDateRange: 'Start date cannot be after end date',
     },
     wallets: {
       title: 'Wallets & Accounts',

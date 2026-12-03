@@ -3,8 +3,9 @@ import { Check, Pause, Pencil, Play, Plus, SkipForward, Trash2 } from 'lucide-re
 import { useApp } from '../context/AppContext';
 import { MonkeEmptyState } from '../components/MonkeBrand';
 import { QuickAmountInput } from '../components/QuickAmountInput';
+import { DateInput } from '../components/DateInput';
 import { formatMoney } from '../../shared/currency';
-import { toLocalDateStr } from '../../shared/dateUtils';
+import { formatIsoToDmy, isValidIsoDate, toLocalDateStr } from '../../shared/dateUtils';
 import type {
   RecurringFrequency,
   RecurringRule,
@@ -34,6 +35,7 @@ export function RecurringPage() {
   const [categoryId, setCategoryId] = useState<number>(0);
   const [frequency, setFrequency] = useState<RecurringFrequency>('monthly');
   const [nextDueDate, setNextDueDate] = useState<string>(toLocalDateStr(new Date()));
+  const [nextDueDateValid, setNextDueDateValid] = useState<boolean>(true);
   const [note, setNote] = useState('');
   const [autoSaveStatus, setAutoSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
 
@@ -72,6 +74,7 @@ export function RecurringPage() {
 
   const buildEditPayload = useCallback(() => {
     if (!editingRule || !amount || amount <= 0 || !walletId) return null;
+    if (!nextDueDateValid || !isValidIsoDate(nextDueDate)) return null;
     if (type === 'transfer') {
       if (!destWalletId || destWalletId === walletId) return null;
     } else if (!categoryId) {
@@ -92,7 +95,7 @@ export function RecurringPage() {
       timeOfDay: editingRule.timeOfDay,
       isActive: editingRule.isActive,
     };
-  }, [editingRule, type, amount, walletId, destWalletId, categoryId, note, frequency, nextDueDate]);
+  }, [editingRule, type, amount, walletId, destWalletId, categoryId, note, frequency, nextDueDate, nextDueDateValid]);
 
   const openCreate = () => {
     readyRef.current = false;
@@ -104,6 +107,7 @@ export function RecurringPage() {
     setCategoryId(categories.find((c) => !c.isArchived && c.kind === 'expense')?.id ?? 0);
     setFrequency('monthly');
     setNextDueDate(toLocalDateStr(new Date()));
+    setNextDueDateValid(true);
     setNote('');
     setAutoSaveStatus('idle');
     setModalOpen(true);
@@ -119,6 +123,7 @@ export function RecurringPage() {
     setCategoryId(rule.categoryId ?? 0);
     setFrequency(rule.frequency);
     setNextDueDate(rule.nextDueDate);
+    setNextDueDateValid(isValidIsoDate(rule.nextDueDate));
     setNote(rule.note);
     setAutoSaveStatus('idle');
 
@@ -198,6 +203,10 @@ export function RecurringPage() {
       return;
     }
     if (!amount || amount <= 0) return;
+    if (!nextDueDateValid || !isValidIsoDate(nextDueDate)) {
+      notify(dict.transactions.invalidDate, 'error');
+      return;
+    }
 
     await window.api.recurring.createRule({
       type,
@@ -292,7 +301,7 @@ export function RecurringPage() {
                     </span>
                   </div>
                   <div className="text-xs text-stone-500 dark:text-stone-400">
-                    {dict.recurring.dueDate}: {p.dueDate} • {p.snapshot.walletName}
+                    {dict.recurring.dueDate}: {formatIsoToDmy(p.dueDate)} • {p.snapshot.walletName}
                     {p.snapshot.note ? ` • ${p.snapshot.note}` : ''}
                   </div>
                 </div>
@@ -343,7 +352,7 @@ export function RecurringPage() {
                     </span>
                   </div>
                   <div className="text-xs text-stone-500 dark:text-stone-400">
-                    {dict.frequencies[r.frequency]} • {dict.recurring.nextDueDate}: {r.nextDueDate}
+                    {dict.frequencies[r.frequency]} • {dict.recurring.nextDueDate}: {formatIsoToDmy(r.nextDueDate)}
                     {r.note ? ` • ${r.note}` : ''}
                   </div>
                 </div>
@@ -497,12 +506,12 @@ export function RecurringPage() {
                   <label className="block text-xs font-medium mb-1">
                     {dict.recurring.nextDueDate}
                   </label>
-                  <input
-                    type="date"
-                    required
+                  <DateInput
                     value={nextDueDate}
-                    onChange={(e) => setNextDueDate(e.target.value)}
-                    className="w-full rounded-lg border border-stone-300 dark:border-[#342C26] bg-white dark:bg-[#14110F] px-3 py-2 text-sm"
+                    onChange={setNextDueDate}
+                    onValidityChange={(valid) => setNextDueDateValid(valid)}
+                    invalidErrorText={dict.transactions.invalidDate}
+                    ariaLabel={dict.recurring.nextDueDate}
                   />
                 </div>
               </div>

@@ -20,8 +20,9 @@ import {
 } from 'recharts';
 import { useApp } from '../context/AppContext';
 import { MonkeEmptyState } from '../components/MonkeBrand';
+import { DateInput } from '../components/DateInput';
 import { formatMoney } from '../../shared/currency';
-import { toLocalDateStr } from '../../shared/dateUtils';
+import { formatIsoDateTimeToDmy, toLocalDateStr, validateDateRange } from '../../shared/dateUtils';
 import type { CategoryKind, DashboardSummary, PeriodPreset } from '../../shared/types';
 
 export function DashboardPage() {
@@ -29,10 +30,17 @@ export function DashboardPage() {
   const [preset, setPreset] = useState<PeriodPreset>('month');
   const [customFrom, setCustomFrom] = useState<string>(toLocalDateStr(new Date()));
   const [customTo, setCustomTo] = useState<string>(toLocalDateStr(new Date()));
+  const [fromError, setFromError] = useState<string | null>(null);
+  const [toError, setToError] = useState<string | null>(null);
+  const fromValid = !fromError;
+  const toValid = !toError;
   const [chartKind, setChartKind] = useState<CategoryKind>('expense');
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
 
   useEffect(() => {
+    if (preset === 'custom' && (!fromValid || !toValid || validateDateRange(customFrom, customTo) !== 'ok')) {
+      return;
+    }
     let mounted = true;
     void window.api.dashboard
       .getSummary({
@@ -47,7 +55,7 @@ export function DashboardPage() {
     return () => {
       mounted = false;
     };
-  }, [preset, customFrom, customTo, chartKind, dataVersion]);
+  }, [preset, customFrom, customTo, fromValid, toValid, chartKind, dataVersion]);
 
   const presets: PeriodPreset[] = ['day', 'week', 'month', 'year', 'custom'];
 
@@ -78,20 +86,33 @@ export function DashboardPage() {
           </div>
 
           {preset === 'custom' && (
-            <div className="flex items-center gap-2">
-              <input
-                type="date"
+            <div className="flex flex-wrap items-center gap-2">
+              <DateInput
+                compact
+                className="w-36"
                 value={customFrom}
-                onChange={(e) => setCustomFrom(e.target.value)}
-                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                maxIso={customTo || undefined}
+                onChange={setCustomFrom}
+                onValidityChange={(v, err) => setFromError(v ? null : (err ?? dict.transactions.invalidDate))}
+                invalidErrorText={dict.transactions.invalidDate}
+                rangeErrorText={dict.transactions.invalidDateRange}
               />
               <span className="text-slate-400">–</span>
-              <input
-                type="date"
+              <DateInput
+                compact
+                className="w-36"
                 value={customTo}
-                onChange={(e) => setCustomTo(e.target.value)}
-                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                minIso={customFrom || undefined}
+                onChange={setCustomTo}
+                onValidityChange={(v, err) => setToError(v ? null : (err ?? dict.transactions.invalidDate))}
+                invalidErrorText={dict.transactions.invalidDate}
+                rangeErrorText={dict.transactions.invalidDateRange}
               />
+              {(fromError || toError) && (
+                <span className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                  {fromError || toError}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -384,8 +405,8 @@ export function DashboardPage() {
                         ? `${tx.walletName} → ${tx.destinationWalletName}`
                         : tx.categoryName}
                     </div>
-                    <div className="text-stone-400 truncate">
-                      {tx.occurredAt.replace('T', ' ')} {tx.note ? `• ${tx.note}` : ''}
+                    <div className="text-stone-400 truncate tabular-nums">
+                      {formatIsoDateTimeToDmy(tx.occurredAt)} {tx.note ? `• ${tx.note}` : ''}
                     </div>
                   </div>
                   <div

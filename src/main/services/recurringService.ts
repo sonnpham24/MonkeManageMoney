@@ -3,7 +3,7 @@ import { runInTransaction, type Db } from '../db/database';
 import { getWalletById } from '../repositories/walletRepo';
 import { getCategoryById } from '../repositories/categoryRepo';
 import { createTransaction, normalizeTags } from './transactionService';
-import { advanceDueDate, toLocalDateStr } from '../../shared/dateUtils';
+import { advanceDueDate, isValidIsoDate, isValidTimeStr, toLocalDateStr } from '../../shared/dateUtils';
 import type {
   CreateRecurringRuleInput,
   PendingRecurring,
@@ -105,6 +105,13 @@ function validateRuleInput(db: Db, input: CreateRecurringRuleInput) {
     const cat = getCategoryById(db, input.categoryId);
     if (!cat || cat.kind !== input.type) throw new Error('Invalid category');
   }
+  if (!isValidIsoDate(input.nextDueDate)) {
+    throw new Error('Invalid next due date');
+  }
+  const timeOfDay = input.timeOfDay || '09:00';
+  if (!isValidTimeStr(timeOfDay)) {
+    throw new Error('Invalid recurring time');
+  }
 
   return {
     type: input.type,
@@ -117,7 +124,7 @@ function validateRuleInput(db: Db, input: CreateRecurringRuleInput) {
     tags: normalizeTags(input.tags),
     frequency: input.frequency,
     nextDueDate: input.nextDueDate,
-    timeOfDay: input.timeOfDay || '09:00',
+    timeOfDay,
   };
 }
 

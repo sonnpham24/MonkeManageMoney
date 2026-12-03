@@ -15,13 +15,12 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { formatIsoDateTimeToDmy } from '../../shared/dateUtils';
 import type { LanServerStatus, SyncConfig } from '../../shared/types';
 
 function formatSyncTimestamp(iso: string | null, neverLabel: string): string {
   if (!iso) return neverLabel;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString();
+  return formatIsoDateTimeToDmy(iso);
 }
 
 export function PhoneSyncPage() {

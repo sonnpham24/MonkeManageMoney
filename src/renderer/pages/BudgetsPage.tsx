@@ -3,6 +3,7 @@ import { AlertTriangle, Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MonkeEmptyState } from '../components/MonkeBrand';
 import { QuickAmountInput } from '../components/QuickAmountInput';
+import { MonthInput } from '../components/MonthInput';
 import { formatMoney } from '../../shared/currency';
 import { toMonthStr } from '../../shared/dateUtils';
 import type { BudgetStatus } from '../../shared/types';
@@ -83,12 +84,7 @@ export function BudgetsPage() {
           {dict.budgets.title}
         </h1>
         <div className="flex items-center gap-3">
-          <input
-            type="month"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-            className="rounded-xl border border-stone-300 dark:border-[#342C26] bg-white dark:bg-[#1C1815] px-3 py-2 text-sm"
-          />
+          <MonthInput value={month} onChange={setMonth} ariaLabel={dict.budgets.monthLabel} />
           <button
             type="button"
             onClick={() => {

@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import { runInTransaction, type Db } from '../db/database';
 import { listWallets } from '../repositories/walletRepo';
 import { listCategories } from '../repositories/categoryRepo';
+import { formatIsoDateTimeToDmy, normalizeImportDateTime } from '../../shared/dateUtils';
 import { createTransaction, listTransactions } from './transactionService';
 import type {
   ImportCommitResult,
@@ -43,33 +44,6 @@ function normalizeType(raw: string): TransactionType | null {
   return null;
 }
 
-function normalizeDateTime(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-
-  const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2}))?/);
-  if (isoMatch) {
-    const y = isoMatch[1];
-    const m = isoMatch[2].padStart(2, '0');
-    const d = isoMatch[3].padStart(2, '0');
-    const hh = (isoMatch[4] ?? '09').padStart(2, '0');
-    const mm = (isoMatch[5] ?? '00').padStart(2, '0');
-    return `${y}-${m}-${d}T${hh}:${mm}`;
-  }
-
-  const dmyMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2}))?/);
-  if (dmyMatch) {
-    const d = dmyMatch[1].padStart(2, '0');
-    const m = dmyMatch[2].padStart(2, '0');
-    const y = dmyMatch[3];
-    const hh = (dmyMatch[4] ?? '09').padStart(2, '0');
-    const mm = (dmyMatch[5] ?? '00').padStart(2, '0');
-    return `${y}-${m}-${d}T${hh}:${mm}`;
-  }
-
-  return null;
-}
-
 function parseNumericAmount(raw: string): number | null {
   const cleaned = raw.trim().replace(/\s+/g, '').replace(/[₫$€£¥₩]/g, '');
   if (!cleaned) return null;
@@ -92,7 +66,7 @@ export function exportTransactionsToBuffer(
 ): { buffer: Buffer; count: number } {
   const txs = listTransactions(db, filter);
   const rows = txs.map((tx) => ({
-    occurred_at: tx.occurredAt.replace('T', ' '),
+    occurred_at: formatIsoDateTimeToDmy(tx.occurredAt),
     type: tx.type,
     amount: tx.amount,
     wallet: tx.walletName,
@@ -118,7 +92,7 @@ export function exportTransactionsToBuffer(
 export function buildTemplateBuffer(format: 'csv' | 'xlsx'): Buffer {
   const sampleRows = [
     {
-      occurred_at: '2026-12-01 12:30',
+      occurred_at: '01/12/2026 12:30',
       type: 'expense',
       amount: 55000,
       wallet: 'Tiền mặt',
@@ -129,7 +103,7 @@ export function buildTemplateBuffer(format: 'csv' | 'xlsx'): Buffer {
       tags: 'an-trua, cong-viec',
     },
     {
-      occurred_at: '2026-12-01 18:00',
+      occurred_at: '01/12/2026 18:00',
       type: 'income',
       amount: 15000000,
       wallet: 'Tiền mặt',
@@ -201,7 +175,7 @@ export function previewTransactionImport(
     const rawNote = mapping.note ? (row[mapping.note] ?? '') : '';
     const rawTags = mapping.tags ? (row[mapping.tags] ?? '') : '';
 
-    const occurredAt = normalizeDateTime(rawDate);
+    const occurredAt = normalizeImportDateTime(rawDate);
     if (!occurredAt) {
       return { rowNumber, valid: false, error: `Invalid date: "${rawDate}"`, parsed: null };
     }

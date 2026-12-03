@@ -8,7 +8,7 @@ import {
   suggestTransferDestinationAmount,
   toPrimaryCurrency,
 } from '../../shared/currency';
-import { toLocalDateTimeStr } from '../../shared/dateUtils';
+import { isValidIsoDateTime, toLocalDateTimeStr } from '../../shared/dateUtils';
 import type {
   CategoryKind,
   CreateTransactionInput,
@@ -196,6 +196,11 @@ function validateAndResolveTxInput(db: Db, input: CreateTransactionInput) {
     categoryId = category.id;
   }
 
+  const resolvedOccurredAt = input.occurredAt || toLocalDateTimeStr(new Date());
+  if (!isValidIsoDateTime(resolvedOccurredAt)) {
+    throw new Error('Invalid transaction date or time');
+  }
+
   return {
     type: input.type,
     amount,
@@ -205,7 +210,7 @@ function validateAndResolveTxInput(db: Db, input: CreateTransactionInput) {
     destinationWalletCurrency,
     destinationAmount,
     categoryId,
-    occurredAt: input.occurredAt || toLocalDateTimeStr(new Date()),
+    occurredAt: resolvedOccurredAt,
     note: (input.note ?? '').trim(),
     tags: normalizeTags(input.tags),
     recurringId: input.recurringId ?? null,

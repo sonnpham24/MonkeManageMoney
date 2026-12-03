@@ -2,7 +2,7 @@ import type { Db } from '../db/database';
 import { getSettings } from '../repositories/settingsRepo';
 import { listWallets } from '../repositories/walletRepo';
 import { listTransactions } from './transactionService';
-import { getPeriodBounds } from '../../shared/dateUtils';
+import { formatIsoToDm, formatMonthToMy, getPeriodBounds } from '../../shared/dateUtils';
 import { roundMoney, toPrimaryCurrency } from '../../shared/currency';
 import type {
   CategoryBreakdownItem,
@@ -115,7 +115,7 @@ export function getDashboardSummary(db: Db, query: DashboardQuery): DashboardSum
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([bucket, vals]) => ({
       bucket,
-      label: useMonthlyBuckets ? bucket : bucket.slice(5), // MM-DD for daily, YYYY-MM for monthly
+      label: useMonthlyBuckets ? formatMonthToMy(bucket) : formatIsoToDm(bucket),
       incomePrimary: vals.incomePrimary,
       expensePrimary: vals.expensePrimary,
     }));

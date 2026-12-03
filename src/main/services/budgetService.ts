@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { Db } from '../db/database';
 import { getSettings } from '../repositories/settingsRepo';
+import { isValidMonthStr } from '../../shared/dateUtils';
 import { roundMoney, toPrimaryCurrency } from '../../shared/currency';
 import type {
   Budget,
@@ -27,8 +28,8 @@ export function evaluateBudgetAlertLevel(
 }
 
 export function upsertBudget(db: Db, input: UpsertBudgetInput): Budget {
-  if (!/^\d{4}-\d{2}$/.test(input.month)) {
-    throw new Error('Month must be in YYYY-MM format');
+  if (!isValidMonthStr(input.month)) {
+    throw new Error('Month must be valid (mm/yyyy)');
   }
   const settings = getSettings(db);
   const limitAmount = roundMoney(Number(input.limitAmount), settings.primaryCurrency);

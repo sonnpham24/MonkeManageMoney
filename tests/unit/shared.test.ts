@@ -11,7 +11,19 @@ import {
   suggestTransferDestinationAmount,
   toPrimaryCurrency,
 } from '../../src/shared/currency';
-import { advanceDueDate, getPeriodBounds } from '../../src/shared/dateUtils';
+import {
+  advanceDueDate,
+  formatIsoDateTimeToDmy,
+  formatIsoToDm,
+  formatIsoToDmy,
+  formatMonthToMy,
+  getPeriodBounds,
+  normalizeImportDateTime,
+  parseDmyDateTimeToIso,
+  parseDmyToIso,
+  parseMyToMonth,
+  validateDateRange,
+} from '../../src/shared/dateUtils';
 
 describe('evaluateMoneyExpression', () => {
   it('evaluates basic arithmetic expressions with precedence and parentheses', () => {
@@ -87,6 +99,36 @@ describe('date utilities', () => {
     expect(advanceDueDate('2026-12-03', 'weekly')).toBe('2026-12-10');
     expect(advanceDueDate('2026-01-31', 'monthly')).toBe('2026-02-28');
     expect(advanceDueDate('2024-02-29', 'yearly')).toBe('2025-02-28');
+  });
+
+  it('parses, formats, and strictly validates dd/mm/yyyy dates and rejects mm/dd/yyyy or impossible dates', () => {
+    expect(parseDmyToIso('03/12/2026')).toBe('2026-12-03');
+    expect(parseDmyToIso('29/02/2024')).toBe('2024-02-29');
+    expect(parseDmyToIso('29/02/2025')).toBeNull(); // non-leap year
+    expect(parseDmyToIso('31/02/2026')).toBeNull();
+    expect(parseDmyToIso('31/04/2026')).toBeNull();
+    expect(parseDmyToIso('12/25/2026')).toBeNull(); // mm/dd/yyyy rejected
+    expect(parseDmyToIso('00/01/2026')).toBeNull();
+    expect(parseDmyToIso('01/01/1800')).toBeNull();
+
+    expect(parseDmyDateTimeToIso('03/12/2026 14:35')).toBe('2026-12-03T14:35');
+    expect(parseDmyDateTimeToIso('03/12/2026 25:00')).toBeNull();
+
+    expect(normalizeImportDateTime('03/12/2026 08:15')).toBe('2026-12-03T08:15');
+    expect(normalizeImportDateTime('12/25/2026 08:15')).toBeNull();
+    expect(normalizeImportDateTime('31/02/2026 08:15')).toBeNull();
+
+    expect(formatIsoToDmy('2026-12-03')).toBe('03/12/2026');
+    expect(formatIsoDateTimeToDmy('2026-12-03T14:05')).toBe('03/12/2026 14:05');
+    expect(formatIsoToDm('2026-12-03')).toBe('03/12');
+    expect(formatMonthToMy('2026-12')).toBe('12/2026');
+    expect(parseMyToMonth('12/2026')).toBe('2026-12');
+    expect(parseMyToMonth('13/2026')).toBeNull();
+
+    expect(validateDateRange('2026-12-01', '2026-12-03')).toBe('ok');
+    expect(validateDateRange('2026-12-10', '2026-12-03')).toBe('inverted');
+    expect(() => getPeriodBounds('custom', new Date(), '2026-12-10', '2026-12-03')).toThrow();
+    expect(() => getPeriodBounds('custom', new Date(), '2026-02-31', '2026-03-01')).toThrow();
   });
 });
 

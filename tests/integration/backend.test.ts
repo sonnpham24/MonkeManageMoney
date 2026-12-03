@@ -307,6 +307,14 @@ describe('Backend SQLite Integration', () => {
     expect(summary.netPrimary).toBe(4880000);
     expect(summary.categoryBreakdown.length).toBe(1);
     expect(summary.tagStats.length).toBe(2);
+    expect(summary.trend.some((t) => t.label === '01/12')).toBe(true);
+    expect(() =>
+      getDashboardSummary(db, {
+        preset: 'custom',
+        dateFrom: '2026-12-15',
+        dateTo: '2026-12-01',
+      }),
+    ).toThrow();
   });
 
   it('supports Excel/CSV export, column-mapped import preview/commit, and JSON backup restore', () => {
@@ -326,6 +334,7 @@ describe('Backend SQLite Integration', () => {
     expect(exported.count).toBe(1);
     const parsed = parseSpreadsheetBuffer(exported.buffer);
     expect(parsed.rows.length).toBe(1);
+    expect(parsed.rows[0].occurred_at).toBe('01/12/2026 09:00');
 
     const mapping = {
       occurredAt: 'occurred_at',
@@ -350,11 +359,31 @@ describe('Backend SQLite Integration', () => {
           note: 'Invalid row',
           tags: '',
         },
+        {
+          occurred_at: '31/02/2026 09:00',
+          type: 'expense',
+          amount: '1000',
+          wallet: wallet.name,
+          category: expCat.name,
+          note: 'Impossible Feb 31',
+          tags: '',
+        },
+        {
+          occurred_at: '12/25/2026 09:00',
+          type: 'expense',
+          amount: '1000',
+          wallet: wallet.name,
+          category: expCat.name,
+          note: 'US format mm/dd/yyyy',
+          tags: '',
+        },
       ],
       mapping,
     );
     expect(preview[0].valid).toBe(true);
     expect(preview[1].valid).toBe(false);
+    expect(preview[2].valid).toBe(false);
+    expect(preview[3].valid).toBe(false);
 
     const commitRes = commitTransactionImport(db, [parsed.rows[0]], mapping);
     expect(commitRes.importedCount).toBe(1);
@@ -407,5 +436,35 @@ describe('Backend SQLite Integration', () => {
     expect(updated.name).toBe('Ví đã sửa');
     expect(updated.currentBalance).toBe(250000);
     expect(updated.initialBalance).toBe(250000);
+  });
+
+  it('rejects impossible dates in transactions, recurring rules, and budgets', () => {
+    const wallet = listWallets(db)[0];
+    const expCat = listCategories(db).find((c) => c.kind === 'expense')!;
+    expect(() =>
+      createTransaction(db, {
+        type: 'expense',
+        amount: 10000,
+        walletId: wallet.id,
+        categoryId: expCat.id,
+        occurredAt: '2026-02-31T09:00',
+        note: 'Invalid date',
+        tags: [],
+      }),
+    ).toThrow();
+    expect(() =>
+      createRecurringRule(db, {
+        type: 'expense',
+        amount: 10000,
+        walletId: wallet.id,
+        categoryId: expCat.id,
+        frequency: 'monthly',
+        nextDueDate: '2025-02-29',
+        note: 'Non-leap year',
+      }),
+    ).toThrow();
+    expect(() =>
+      upsertBudget(db, { month: '2026-13', categoryId: null, limitAmount: 100000 }),
+    ).toThrow();
   });
 });
