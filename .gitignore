@@ -1,0 +1,8 @@
+# Local AI agent configuration, skills, and guides
+.agents/
+AGENTS.md
+GEMINI.md
+WORKING_GUIDE.md
+.caveman.json
+.taste-skill/
+
