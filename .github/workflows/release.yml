@@ -80,6 +80,9 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Install dependencies & sync Capacitor web assets
         run: |
           npm ci
@@ -90,7 +93,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --max-workers=2 --init-script gradle/maven-mirror.init.gradle
 
       - name: Rename APK artifact
         run: cp android/app/build/outputs/apk/debug/app-debug.apk MonkeManageMoney.apk
