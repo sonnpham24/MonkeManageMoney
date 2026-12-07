@@ -1229,7 +1229,13 @@ describe('UI Components', () => {
     );
 
     // Insight sections render cleanly
-    expect(screen.getByText('Tổng Thu vs Chi trong kỳ')).toBeInTheDocument();
+    const walletBalancesHeading = screen.getByText('Số dư từng ví');
+    const presetChartHeading = screen.getByText('Tổng Thu vs Chi trong kỳ');
+    expect(
+      walletBalancesHeading.compareDocumentPosition(presetChartHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText(/7\/31 ngày/)).toBeInTheDocument();
     expect(screen.getByText('Chi tiêu vs Ngân sách tháng vs Số tiền hiện có')).toBeInTheDocument();
     expect(screen.getByText('Tỉ lệ tiết kiệm & Nhịp độ chi tiêu')).toBeInTheDocument();
     expect(screen.getByText('Biến động danh mục so với kỳ trước')).toBeInTheDocument();

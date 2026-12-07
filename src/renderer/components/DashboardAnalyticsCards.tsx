@@ -101,11 +101,12 @@ export function PresetIncomeExpenseCard({ summary }: { summary: DashboardSummary
               <XAxis dataKey="name" tick={{ fontSize: 12 }} />
               <YAxis tick={{ fontSize: 11 }} width={54} tickFormatter={compactAxisAmount} />
               <Tooltip
-                formatter={(val: number) =>
-                  formatMoney(val, settings.primaryCurrency, settings.language)
-                }
+                formatter={(val: number) => [
+                  formatMoney(val, settings.primaryCurrency, settings.language),
+                  dict.transactions.amount,
+                ]}
               />
-              <Bar dataKey="value" radius={[6, 6, 0, 0]}>
+              <Bar dataKey="value" name={dict.transactions.amount} radius={[6, 6, 0, 0]}>
                 {data.map((entry) => (
                   <Cell key={entry.name} fill={entry.color} />
                 ))}
@@ -263,11 +264,12 @@ export function BudgetVsAvailableCard({ summary }: { summary: DashboardSummary |
             <XAxis dataKey="name" tick={{ fontSize: 11 }} />
             <YAxis tick={{ fontSize: 11 }} width={54} tickFormatter={compactAxisAmount} />
             <Tooltip
-              formatter={(val: number) =>
-                formatMoney(val, settings.primaryCurrency, settings.language)
-              }
+              formatter={(val: number) => [
+                formatMoney(val, settings.primaryCurrency, settings.language),
+                dict.transactions.amount,
+              ]}
             />
-            <Bar dataKey="value" radius={[6, 6, 0, 0]}>
+            <Bar dataKey="value" name={dict.transactions.amount} radius={[6, 6, 0, 0]}>
               {chartData.map((entry) => (
                 <Cell key={entry.name} fill={entry.color} />
               ))}
@@ -351,7 +353,7 @@ export function SpendingPaceStrip({ summary }: { summary: DashboardSummary | nul
           <span className="rounded-lg bg-[#F3ECE3] dark:bg-[#26201C] px-2.5 py-0.5 font-medium text-stone-600 dark:text-stone-300 tabular-nums">
             {pace.isPeriodCompleted
               ? dict.dashboard.periodEnded
-              : `${pace.daysElapsed}/${pace.totalDays}d (${progressPct}%)`}
+              : `${pace.daysElapsed}/${pace.totalDays} ${settings.language === 'vi' ? 'ngày' : 'd'} (${progressPct}%)`}
           </span>
           {overBudget && (
             <span className="inline-flex items-center gap-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 px-2.5 py-0.5 font-semibold text-rose-600 dark:text-rose-400">

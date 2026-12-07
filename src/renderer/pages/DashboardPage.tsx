@@ -152,6 +152,44 @@ export function DashboardPage() {
         </div>
       )}
 
+      {/* Wallet Balances (Top Overview) */}
+      <div className="rounded-2xl border border-[#EAE2D7] dark:border-[#2A231F] bg-white dark:bg-[#1C1815] p-5 shadow-2xs">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+            {dict.dashboard.walletBalances}
+          </h2>
+          <button
+            type="button"
+            onClick={() => setActivePage('wallets')}
+            className="text-xs font-medium text-[#C85A32] hover:underline dark:text-[#F0926E] cursor-pointer"
+          >
+            {dict.nav.wallets}
+          </button>
+        </div>
+        {summary && summary.wallets.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {summary.wallets.map((w) => (
+              <div
+                key={w.id}
+                className="flex items-center justify-between rounded-xl bg-[#F8F4EE] dark:bg-[#25201C] px-3 py-2.5 text-sm gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-stone-800 dark:text-stone-100 truncate">
+                    {w.name}
+                  </div>
+                  <div className="text-xs text-stone-400">{w.currency}</div>
+                </div>
+                <div className="font-bold tabular-nums text-stone-900 dark:text-stone-100 shrink-0">
+                  {formatMoney(w.currentBalance, w.currency, settings.language)}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <MonkeEmptyState title={dict.common.noData} />
+        )}
+      </div>
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
@@ -335,40 +373,8 @@ export function DashboardPage() {
         <TopExpensesAndWalletsCard summary={summary} />
       </div>
 
-      {/* Bottom Grid: Wallet Balances, Tag Stats, Recent Transactions */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Wallets */}
-        <div className="rounded-2xl border border-[#EAE2D7] dark:border-[#2A231F] bg-white dark:bg-[#1C1815] p-5 shadow-2xs">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-bold text-stone-900 dark:text-stone-100">
-              {dict.dashboard.walletBalances}
-            </h2>
-            <button
-              type="button"
-              onClick={() => setActivePage('wallets')}
-              className="text-xs font-medium text-[#C85A32] hover:underline dark:text-[#F0926E]"
-            >
-              {dict.nav.wallets}
-            </button>
-          </div>
-          <div className="space-y-2.5">
-            {summary?.wallets.map((w) => (
-              <div
-                key={w.id}
-                className="flex items-center justify-between rounded-xl bg-[#F8F4EE] dark:bg-[#25201C] px-3 py-2.5 text-sm"
-              >
-                <div>
-                  <div className="font-semibold text-stone-800 dark:text-stone-100">{w.name}</div>
-                  <div className="text-xs text-stone-400">{w.currency}</div>
-                </div>
-                <div className="font-bold tabular-nums text-stone-900 dark:text-stone-100">
-                  {formatMoney(w.currentBalance, w.currency, settings.language)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
+      {/* Bottom Grid: Tag Stats, Recent Transactions */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Tag Stats */}
         <div className="rounded-2xl border border-[#EAE2D7] dark:border-[#2A231F] bg-white dark:bg-[#1C1815] p-5 shadow-2xs">
           <h2 className="text-sm font-bold text-stone-900 dark:text-stone-100 mb-3">
