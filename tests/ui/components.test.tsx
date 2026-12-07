@@ -181,6 +181,7 @@ function createMockApi(overrides?: Partial<MonkeApi>): MonkeApi {
         urls: [],
         port: null,
         token: null,
+        mode: 'merge',
         apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
         lanApkUrl: null,
       }),
@@ -189,6 +190,7 @@ function createMockApi(overrides?: Partial<MonkeApi>): MonkeApi {
         urls: ['http://192.168.1.10:51234'],
         port: 51234,
         token: 'ABC123',
+        mode: 'merge',
         apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
         lanApkUrl: null,
       }),
@@ -197,8 +199,25 @@ function createMockApi(overrides?: Partial<MonkeApi>): MonkeApi {
         urls: [],
         port: null,
         token: null,
+        mode: 'merge',
         apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
         lanApkUrl: null,
+      }),
+      setServerMode: vi.fn().mockResolvedValue({
+        running: false,
+        urls: [],
+        port: null,
+        token: null,
+        mode: 'adopt_phone',
+        apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
+        lanApkUrl: null,
+      }),
+      deduplicateLocal: vi.fn().mockResolvedValue({
+        removedCategories: 0,
+        removedWallets: 0,
+        removedTransactions: 0,
+        removedBudgets: 0,
+        removedRecurring: 0,
       }),
       getSyncConfig: vi.fn().mockResolvedValue({
         pairedUrl: null,
@@ -756,20 +775,39 @@ describe('UI Components', () => {
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1));
   });
 
-  it('PhoneSyncPage toggles Desktop LAN sync server and displays QR + pair token', async () => {
+  it('PhoneSyncPage toggles Desktop LAN sync server, changes sync mode, deduplicates, and displays QR + pair token', async () => {
     const startServerSpy = vi.fn().mockResolvedValue({
       running: true,
       urls: ['http://192.168.1.55:54321'],
       port: 54321,
       token: 'MONK99',
+      mode: 'merge',
       apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
       lanApkUrl: null,
+    });
+    const setModeSpy = vi.fn().mockResolvedValue({
+      running: false,
+      urls: [],
+      port: null,
+      token: null,
+      mode: 'adopt_phone',
+      apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
+      lanApkUrl: null,
+    });
+    const dedupSpy = vi.fn().mockResolvedValue({
+      removedCategories: 12,
+      removedWallets: 1,
+      removedTransactions: 0,
+      removedBudgets: 0,
+      removedRecurring: 0,
     });
     const base = createMockApi();
     window.api = createMockApi({
       sync: {
         ...base.sync,
         startServer: startServerSpy,
+        setServerMode: setModeSpy,
+        deduplicateLocal: dedupSpy,
       },
     });
 
@@ -781,6 +819,14 @@ describe('UI Components', () => {
 
     const apkImg = await screen.findByAltText('APK Download QR');
     expect(apkImg).toHaveAttribute('src', 'data:image/png;base64,MOCK_QR');
+
+    const modeSelect = screen.getByLabelText('Chế độ nhận dữ liệu');
+    fireEvent.change(modeSelect, { target: { value: 'adopt_phone' } });
+    await waitFor(() => expect(setModeSpy).toHaveBeenCalledWith('adopt_phone'));
+
+    const dedupBtn = screen.getByRole('button', { name: 'Dọn dữ liệu trùng' });
+    fireEvent.click(dedupBtn);
+    await waitFor(() => expect(dedupSpy).toHaveBeenCalledTimes(1));
 
     const startBtn = await screen.findByRole('button', { name: 'Bật máy chủ đồng bộ Wi-Fi' });
     fireEvent.click(startBtn);

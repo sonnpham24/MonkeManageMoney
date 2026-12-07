@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  deduplicateSyncDataset,
   mergeEntityList,
   mergeSyncDatasets,
   recomputeWalletBalances,
 } from '../../src/shared/syncEngine';
 import type {
   SyncBudgetRecord,
+  SyncCategoryRecord,
   SyncDataset,
+  SyncPendingRecurringRecord,
   SyncTransactionRecord,
   SyncWalletRecord,
 } from '../../src/shared/types';
@@ -146,5 +149,175 @@ describe('syncEngine LWW & Balance Recomputation', () => {
     expect(active).toHaveLength(1);
     expect(active[0].syncId).toBe('b2');
     expect(active[0].amountLimit).toBe(7500000);
+  });
+
+  it('semantically deduplicates categories, wallets, budgets, pending recurring, and identical double transactions while remapping foreign keys', () => {
+    const catPc: SyncCategoryRecord = {
+      syncId: '10000000-0000-4000-8000-000000000001',
+      name: 'Ăn uống',
+      kind: 'expense',
+      icon: 'Utensils',
+      color: '#f97316',
+      isDefault: true,
+      isArchived: false,
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      deletedAt: null,
+    };
+    const catPhoneDup: SyncCategoryRecord = {
+      ...catPc,
+      syncId: 'phone-random-food-uuid',
+      updatedAt: '2026-12-02T00:00:00.000Z',
+    };
+    const wPc = makeWallet({
+      syncId: '20000000-0000-4000-8000-000000000001',
+      name: 'Tiền mặt',
+      initialBalance: 500000,
+    });
+    const wPhoneDup = makeWallet({
+      syncId: 'phone-random-cash-uuid',
+      name: '  tiền   mặt ',
+      initialBalance: 0,
+    });
+
+    const txFromPc = makeTx({
+      syncId: 'tx-1',
+      walletSyncId: wPc.syncId,
+      categorySyncId: catPc.syncId,
+      categorySyncIds: [catPc.syncId],
+      amount: 40000,
+      occurredAt: '2026-12-02T08:00',
+      note: 'Bánh mì',
+    });
+    // Exact duplicate caused by double sync/import pointing to dup wallet & dup category
+    const txExactDup = makeTx({
+      syncId: 'tx-1-dup',
+      walletSyncId: wPhoneDup.syncId,
+      categorySyncId: catPhoneDup.syncId,
+      categorySyncIds: [catPhoneDup.syncId],
+      amount: 40000,
+      occurredAt: '2026-12-02T08:00',
+      note: 'Bánh mì',
+    });
+    // Real separate transaction on Phone later the same day -> MUST BE KEPT
+    const txRealPhone = makeTx({
+      syncId: 'tx-real-phone',
+      walletSyncId: wPhoneDup.syncId,
+      categorySyncId: catPhoneDup.syncId,
+      categorySyncIds: [catPhoneDup.syncId],
+      amount: 40000,
+      occurredAt: '2026-12-02T19:30',
+      note: 'Bánh mì',
+    });
+
+    const pendingA: SyncPendingRecurringRecord = {
+      syncId: 'p-1',
+      ruleSyncId: 'rule-1',
+      dueDate: '2026-12-03',
+      status: 'pending',
+      snapshot: {
+        type: 'expense',
+        amount: 100000,
+        walletId: 1,
+        walletName: 'Tiền mặt',
+        walletCurrency: 'VND',
+        destinationWalletId: null,
+        destinationWalletName: null,
+        destinationAmount: null,
+        categoryId: 1,
+        categoryName: 'Ăn uống',
+        note: 'Internet',
+        tags: [],
+        frequency: 'monthly',
+        timeOfDay: '09:00',
+        walletSyncId: wPhoneDup.syncId,
+        categorySyncId: catPhoneDup.syncId,
+      },
+      updatedAt: '2026-12-03T00:00:00.000Z',
+      deletedAt: null,
+    };
+    const pendingApproved: SyncPendingRecurringRecord = {
+      ...pendingA,
+      syncId: 'p-2',
+      status: 'approved',
+      updatedAt: '2026-12-03T09:05:00.000Z',
+    };
+
+    const raw: SyncDataset = {
+      categories: [catPc, catPhoneDup],
+      wallets: [wPc, wPhoneDup],
+      transactions: [txFromPc, txExactDup, txRealPhone],
+      budgets: [
+        {
+          syncId: 'b-cat-pc',
+          month: '2026-12',
+          categorySyncId: catPc.syncId,
+          limitAmount: 1000000,
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          deletedAt: null,
+        },
+        {
+          syncId: 'b-cat-phone',
+          month: '2026-12',
+          categorySyncId: catPhoneDup.syncId,
+          limitAmount: 2000000,
+          updatedAt: '2026-12-02T00:00:00.000Z',
+          deletedAt: null,
+        },
+      ],
+      recurringRules: [
+        {
+          syncId: 'rule-1',
+          type: 'expense',
+          amount: 100000,
+          walletSyncId: wPhoneDup.syncId,
+          destinationWalletSyncId: null,
+          destinationAmount: null,
+          categorySyncId: catPhoneDup.syncId,
+          note: 'Internet',
+          tags: [],
+          frequency: 'monthly',
+          nextDueDate: '2027-01-03',
+          timeOfDay: '09:00',
+          isActive: true,
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          deletedAt: null,
+        },
+      ],
+      pendingRecurring: [pendingA, pendingApproved],
+    };
+
+    const { dataset, removed } = deduplicateSyncDataset(raw, '2026-12-07T10:00:00.000Z');
+
+    expect(removed).toEqual({
+      removedCategories: 1,
+      removedWallets: 1,
+      removedTransactions: 1,
+      removedBudgets: 1,
+      removedRecurring: 1,
+    });
+
+    const activeCats = dataset.categories.filter((c) => c.deletedAt == null);
+    expect(activeCats).toHaveLength(1);
+    expect(activeCats[0].syncId).toBe(catPc.syncId);
+
+    const activeWallets = dataset.wallets.filter((w) => w.deletedAt == null);
+    expect(activeWallets).toHaveLength(1);
+    expect(activeWallets[0].syncId).toBe(wPc.syncId);
+    // 500,000 initial - 40,000 (morning) - 40,000 (evening) = 420,000 (exact duplicate removed!)
+    expect(activeWallets[0].currentBalance).toBe(420000);
+
+    const activeTxs = dataset.transactions.filter((t) => t.deletedAt == null);
+    expect(activeTxs).toHaveLength(2);
+    expect(activeTxs.every((t) => t.walletSyncId === wPc.syncId)).toBe(true);
+    expect(activeTxs.every((t) => t.categorySyncId === catPc.syncId)).toBe(true);
+
+    const activeBudgets = dataset.budgets.filter((b) => b.deletedAt == null);
+    expect(activeBudgets).toHaveLength(1);
+    expect(activeBudgets[0].categorySyncId).toBe(catPc.syncId);
+    expect(activeBudgets[0].limitAmount).toBe(2000000);
+
+    const activePending = dataset.pendingRecurring.filter((p) => p.deletedAt == null);
+    expect(activePending).toHaveLength(1);
+    expect(activePending[0].status).toBe('approved');
   });
 });

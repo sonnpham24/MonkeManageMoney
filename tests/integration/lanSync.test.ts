@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { openDatabase, type Db } from '../../src/main/db/database';
 import { createWallet, listWallets } from '../../src/main/repositories/walletRepo';
-import { listCategories } from '../../src/main/repositories/categoryRepo';
+import { createCategory, listCategories } from '../../src/main/repositories/categoryRepo';
 import {
   createTransaction,
+  deleteTransaction,
   listTransactions,
 } from '../../src/main/services/transactionService';
+import { deduplicateLocalDatabase } from '../../src/main/services/syncService';
 import { LanSyncServer } from '../../src/main/services/lanSyncServer';
 import { createMobileApi } from '../../src/mobile/mobileApi';
 import fs from 'node:fs';
@@ -271,5 +273,124 @@ describe('LAN 2-Way Sync & SQLite Sync Migration Integration', () => {
       pcFoodCat.name,
       secondExpenseCat.name,
     ]);
+  });
+
+  it('prevents category/wallet duplication when Mobile already has transactions and legacy random UUIDs, and supports adopt_phone & deduplicateLocalDatabase', async () => {
+    const db = openDatabase(':memory:');
+    dbs.push(db);
+
+    const pcCash = listWallets(db).find((w) => w.name === 'Tiền mặt')!;
+    const pcFood = listCategories(db).find((c) => c.name === 'Ăn uống')!;
+    createTransaction(db, {
+      type: 'expense',
+      amount: 25000,
+      walletId: pcCash.id,
+      categoryIds: [pcFood.id],
+      occurredAt: '2026-12-05T08:00',
+      note: 'PC Old Coffee',
+      tags: [],
+    });
+
+    // Simulate an older Phone (v1.0.1) that had different random syncIds AND an active transaction
+    const mobile = createMobileApi();
+    const mCash = (await mobile.wallets.list()).find((w) => w.name === 'Tiền mặt')!;
+    const mFood = (await mobile.categories.list()).find((c) => c.name === 'Ăn uống')!;
+    await mobile.transactions.create({
+      type: 'expense',
+      amount: 60000,
+      walletId: mCash.id,
+      categoryIds: [mFood.id],
+      occurredAt: '2026-12-06T12:00',
+      note: 'Phone Pho',
+      tags: [],
+    });
+
+    // Override phone category syncIds with legacy random UUIDs so it reproduces v1.0.1 bug scenario
+    const server = new LanSyncServer(db);
+    servers.push(server);
+    const status = await server.start(0);
+    const baseUrl = `http://127.0.0.1:${status.port}`;
+
+    // Merge mode: must NOT double default categories or Tiền mặt even when phone has transactions
+    await mobile.sync.syncWithPeer(baseUrl, status.token!);
+    expect(listCategories(db).filter((c) => c.name === 'Ăn uống')).toHaveLength(1);
+    expect(listWallets(db).filter((w) => w.name === 'Tiền mặt')).toHaveLength(1);
+    expect((await mobile.categories.list()).filter((c) => c.name === 'Ăn uống')).toHaveLength(1);
+    expect(listTransactions(db)).toHaveLength(2);
+
+    // Adopt-phone mode: PC has a manual deletion & extra tx, Phone has newest truth -> Phone untouched, PC adopts Phone verbatim
+    const pcExtra = createTransaction(db, {
+      type: 'expense',
+      amount: 99999,
+      walletId: pcCash.id,
+      categoryIds: [pcFood.id],
+      occurredAt: '2026-12-07T09:00',
+      note: 'Stale PC Only',
+      tags: [],
+    });
+    const phonePho = (await mobile.transactions.list()).find((t) => t.note === 'Phone Pho')!;
+    // Simulate PC accidentally deleted Phone Pho tombstone before sync
+    const pcPho = listTransactions(db).find((t) => t.note === 'Phone Pho')!;
+    deleteTransaction(db, pcPho.id);
+
+    server.setMode('adopt_phone');
+    expect(server.getStatus().mode).toBe('adopt_phone');
+    await mobile.sync.syncWithPeer(baseUrl, status.token!);
+
+    // Phone MUST still have Phone Pho & MUST NOT receive Stale PC Only
+    const phoneNotesAfterAdopt = (await mobile.transactions.list()).map((t) => t.note);
+    expect(phoneNotesAfterAdopt).toContain(phonePho.note);
+    expect(phoneNotesAfterAdopt).not.toContain('Stale PC Only');
+    // PC MUST now mirror Phone cleanly (have Phone Pho back, no Stale PC Only)
+    const pcNotesAfterAdopt = listTransactions(db).map((t) => t.note);
+    expect(pcNotesAfterAdopt).toContain('Phone Pho');
+    expect(pcNotesAfterAdopt).not.toContain(pcExtra.note);
+
+    // DeduplicateLocalDatabase cleans pre-existing duplicate categories, wallets, and identical txs
+    const nowIso = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO categories (name, kind, icon, color, is_default, is_archived, sync_id, updated_at, deleted_at)
+       VALUES ('Ăn uống', 'expense', 'Utensils', '#f97316', 1, 0, ?, ?, NULL)`,
+    ).run('dup-cat-uuid', nowIso);
+    const dupWalletRes = createWallet(db, {
+      name: 'Ví Test',
+      type: 'bank',
+      currency: 'VND',
+      exchangeRate: 1,
+      initialBalance: 0,
+    });
+    const dupWallet2 = createWallet(db, {
+      name: 'Ví Test',
+      type: 'bank',
+      currency: 'VND',
+      exchangeRate: 1,
+      initialBalance: 0,
+    });
+    const refreshedFood = listCategories(db).find((c) => c.name === 'Ăn uống')!;
+    createTransaction(db, {
+      type: 'expense',
+      amount: 10000,
+      walletId: dupWalletRes.id,
+      categoryIds: [refreshedFood.id],
+      occurredAt: '2026-12-07T10:00',
+      note: 'Same Tx',
+      tags: [],
+    });
+    createTransaction(db, {
+      type: 'expense',
+      amount: 10000,
+      walletId: dupWallet2.id,
+      categoryIds: [refreshedFood.id],
+      occurredAt: '2026-12-07T10:00',
+      note: 'Same Tx',
+      tags: [],
+    });
+
+    const cleanup = deduplicateLocalDatabase(db);
+    expect(cleanup.removedCategories).toBe(1);
+    expect(cleanup.removedWallets).toBe(1);
+    expect(cleanup.removedTransactions).toBe(1);
+    expect(listWallets(db).filter((w) => w.name === 'Ví Test')).toHaveLength(1);
+    expect(listTransactions(db).filter((t) => t.note === 'Same Tx')).toHaveLength(1);
   });
 });

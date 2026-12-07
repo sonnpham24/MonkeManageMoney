@@ -6,6 +6,7 @@ import { registerIpcHandlers } from './ipc/registerHandlers';
 import { getSettings } from './repositories/settingsRepo';
 import { UpdaterService } from './services/updaterService';
 import { LanSyncServer } from './services/lanSyncServer';
+import { exportSqliteBackupFile } from './services/backupService';
 
 let mainWindow: BrowserWindow | null = null;
 let db: Db | null = null;
@@ -103,11 +104,22 @@ app.whenReady().then(() => {
     dbPath,
     () => mainWindow,
     updater,
-    (lanSync = new LanSyncServer(db, () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('sync:data-updated');
-      }
-    })),
+    (lanSync = new LanSyncServer(
+      db,
+      () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('sync:data-updated');
+        }
+      },
+      undefined,
+      () => {
+        try {
+          exportSqliteBackupFile(db!, dbPath, `${dbPath}.pre-sync.bak`);
+        } catch {
+          // best-effort pre-sync backup
+        }
+      },
+    )),
   );
   createMainWindow();
 

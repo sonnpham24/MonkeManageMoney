@@ -249,6 +249,14 @@ export interface I18nDict {
     lastSynced: string;
     neverSynced: string;
     invalidQr: string;
+    syncModeLabel: string;
+    modeMerge: string;
+    modeAdoptPhone: string;
+    modePushPc: string;
+    modeHint: string;
+    overwritePhoneOption: string;
+    dedupBtn: string;
+    dedupDone: string;
   };
   pinLock: {
     title: string;
@@ -516,6 +524,14 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       lastSynced: 'Lần đồng bộ gần nhất',
       neverSynced: 'Chưa đồng bộ lần nào',
       invalidQr: 'Mã QR không hợp lệ',
+      syncModeLabel: 'Chế độ nhận dữ liệu',
+      modeMerge: 'Hợp nhất 2 chiều (Tự khử trùng)',
+      modeAdoptPhone: 'Lấy ĐT làm chuẩn -> Ghi sang PC',
+      modePushPc: 'Lấy PC làm chuẩn -> Đẩy sang ĐT',
+      modeHint: 'Chọn trước khi quét QR trên điện thoại',
+      overwritePhoneOption: 'Nhận nguyên bản từ Máy tính (ghi đè ĐT)',
+      dedupBtn: 'Dọn dữ liệu trùng',
+      dedupDone: 'Đã dọn dữ liệu trùng',
     },
     pinLock: {
       title: 'Ứng dụng đang được khóa',
@@ -781,6 +797,14 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       lastSynced: 'Last synced',
       neverSynced: 'Never synced',
       invalidQr: 'Invalid QR code',
+      syncModeLabel: 'Sync direction',
+      modeMerge: '2-Way Merge (Auto-dedup)',
+      modeAdoptPhone: 'Phone as source -> Update PC',
+      modePushPc: 'PC as source -> Overwrite Phone',
+      modeHint: 'Choose before scanning QR on your phone',
+      overwritePhoneOption: 'Overwrite Phone with PC data',
+      dedupBtn: 'Clean Duplicates',
+      dedupDone: 'Duplicates cleaned',
     },
     pinLock: {
       title: 'Application Locked',

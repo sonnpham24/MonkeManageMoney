@@ -61,7 +61,11 @@ import {
 } from '../services/backupService';
 import type { UpdaterService } from '../services/updaterService';
 import type { LanSyncServer } from '../services/lanSyncServer';
-import { applyIncomingSyncDataset, exportSyncDataset } from '../services/syncService';
+import {
+  applyIncomingSyncDataset,
+  deduplicateLocalDatabase,
+  exportSyncDataset,
+} from '../services/syncService';
 import { getRawSetting, setRawSetting } from '../repositories/settingsRepo';
 import type {
   CategoryKind,
@@ -416,6 +420,21 @@ export function registerIpcHandlers(
     assertUnlocked();
     return lanSync ? lanSync.stop() : null;
   });
+  ipcMain.handle('sync:setServerMode', (_e, mode: 'merge' | 'adopt_phone' | 'push_pc') => {
+    assertUnlocked();
+    return lanSync ? lanSync.setMode(mode) : null;
+  });
+  ipcMain.handle('sync:deduplicateLocal', () => {
+    assertUnlocked();
+    if (dbPath && dbPath !== ':memory:') {
+      try {
+        exportSqliteBackupFile(db, dbPath, `${dbPath}.pre-dedup.bak`);
+      } catch {
+        // best-effort safety backup
+      }
+    }
+    return deduplicateLocalDatabase(db);
+  });
   ipcMain.handle('sync:getSyncConfig', () => {
     assertUnlocked();
     return {
@@ -441,41 +460,48 @@ export function registerIpcHandlers(
       lastSyncedAt: getRawSetting(db, 'sync_last_at') || null,
     };
   });
-  ipcMain.handle('sync:syncWithPeer', async (_e, url: string, token: string) => {
-    assertUnlocked();
-    const localDataset = exportSyncDataset(db);
-    const cleanUrl = url.replace(/\/+$/, '');
-    const resp = await fetch(`${cleanUrl}/api/sync/exchange`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Sync-Token': token,
-      },
-      body: JSON.stringify({ dataset: localDataset }),
-    });
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}`);
-    }
-    const json = (await resp.json()) as {
-      ok: boolean;
-      syncedAt: string;
-      appliedCount: number;
-      dataset: typeof localDataset;
-      error?: string;
-    };
-    if (!json.ok || !json.dataset) {
-      throw new Error(json.error || 'Sync failed');
-    }
-    const { appliedCount } = applyIncomingSyncDataset(db, json.dataset);
-    setRawSetting(db, 'sync_paired_url', cleanUrl);
-    setRawSetting(db, 'sync_token', token);
-    setRawSetting(db, 'sync_last_at', json.syncedAt);
-    return {
-      ok: true,
-      syncedAt: json.syncedAt,
-      pushed: json.appliedCount ?? 0,
-      pulled: appliedCount,
-    };
-  });
+  ipcMain.handle(
+    'sync:syncWithPeer',
+    async (_e, url: string, token: string, options?: { overwriteLocalFromPeer?: boolean }) => {
+      assertUnlocked();
+      const localDataset = exportSyncDataset(db);
+      const cleanUrl = url.replace(/\/+$/, '');
+      const resp = await fetch(`${cleanUrl}/api/sync/exchange`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Sync-Token': token,
+        },
+        body: JSON.stringify({ dataset: localDataset }),
+      });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const json = (await resp.json()) as {
+        ok: boolean;
+        syncedAt: string;
+        appliedCount: number;
+        dataset: typeof localDataset;
+        error?: string;
+      };
+      if (!json.ok || !json.dataset) {
+        throw new Error(json.error || 'Sync failed');
+      }
+      const { appliedCount } = applyIncomingSyncDataset(
+        db,
+        json.dataset,
+        options?.overwriteLocalFromPeer ? 'adopt_phone' : 'merge',
+      );
+      setRawSetting(db, 'sync_paired_url', cleanUrl);
+      setRawSetting(db, 'sync_token', token);
+      setRawSetting(db, 'sync_last_at', json.syncedAt);
+      return {
+        ok: true,
+        syncedAt: json.syncedAt,
+        pushed: json.appliedCount ?? 0,
+        pulled: appliedCount,
+      };
+    },
+  );
 }
 

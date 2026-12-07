@@ -424,11 +424,22 @@ export interface SyncDataset {
   settings?: Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme'>;
 }
 
+export type SyncMode = 'merge' | 'adopt_phone' | 'push_pc';
+
+export interface DeduplicateResult {
+  removedCategories: number;
+  removedWallets: number;
+  removedTransactions: number;
+  removedBudgets: number;
+  removedRecurring: number;
+}
+
 export interface LanServerStatus {
   running: boolean;
   urls: string[];
   port: number | null;
   token: string | null;
+  mode?: SyncMode;
   apkUrl: string;
   lanApkUrl: string | null;
 }
@@ -524,9 +535,15 @@ export interface MonkeApi {
     getServerStatus: () => Promise<LanServerStatus>;
     startServer: () => Promise<LanServerStatus>;
     stopServer: () => Promise<LanServerStatus>;
+    setServerMode?: (mode: SyncMode) => Promise<LanServerStatus>;
+    deduplicateLocal?: () => Promise<DeduplicateResult>;
     getSyncConfig: () => Promise<SyncConfig>;
     saveSyncConfig: (patch: Partial<SyncConfig>) => Promise<SyncConfig>;
-    syncWithPeer: (url: string, token: string) => Promise<SyncRunResult>;
+    syncWithPeer: (
+      url: string,
+      token: string,
+      options?: { overwriteLocalFromPeer?: boolean },
+    ) => Promise<SyncRunResult>;
     onRemoteSync?: (cb: () => void) => () => void;
   };
 }

@@ -11,12 +11,13 @@ import {
   Info,
   RefreshCw,
   Smartphone,
+  Sparkles,
   Wifi,
   WifiOff,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatIsoDateTimeToDmy } from '../../shared/dateUtils';
-import type { LanServerStatus, SyncConfig } from '../../shared/types';
+import type { LanServerStatus, SyncConfig, SyncMode } from '../../shared/types';
 
 function formatSyncTimestamp(iso: string | null, neverLabel: string): string {
   if (!iso) return neverLabel;
@@ -32,6 +33,7 @@ export function PhoneSyncPage() {
     urls: [],
     port: null,
     token: null,
+    mode: 'merge',
     apkUrl: 'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk',
     lanApkUrl: null,
   });
@@ -39,6 +41,7 @@ export function PhoneSyncPage() {
   const [apkQrDataUrl, setApkQrDataUrl] = useState<string>('');
   const [pairQrDataUrl, setPairQrDataUrl] = useState<string>('');
   const [togglingServer, setTogglingServer] = useState(false);
+  const [deduplicating, setDeduplicating] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [syncConfig, setSyncConfig] = useState<SyncConfig>({
@@ -48,11 +51,14 @@ export function PhoneSyncPage() {
   });
   const [peerUrl, setPeerUrl] = useState('');
   const [pairToken, setPairToken] = useState('');
+  const [overwritePhoneFromPc, setOverwritePhoneFromPc] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const syncingRef = useRef(false);
+  const scanHandledRef = useRef(false);
   const qrReaderId = 'monke-qr-reader';
 
   useEffect(() => {
@@ -159,21 +165,62 @@ export function PhoneSyncPage() {
     }
   };
 
+  const handleModeChange = async (nextMode: SyncMode) => {
+    try {
+      if (window.api.sync.setServerMode) {
+        const next = await window.api.sync.setServerMode(nextMode);
+        setServerStatus(next);
+      } else {
+        setServerStatus((prev) => ({ ...prev, mode: nextMode }));
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Mode error', 'error');
+    }
+  };
+
+  const handleDeduplicate = async () => {
+    if (!window.api.sync.deduplicateLocal || deduplicating) return;
+    setDeduplicating(true);
+    try {
+      const res = await window.api.sync.deduplicateLocal();
+      const total =
+        res.removedCategories +
+        res.removedWallets +
+        res.removedTransactions +
+        res.removedBudgets +
+        res.removedRecurring;
+      await refreshAll();
+      bumpDataVersion();
+      notify(`${dict.phoneSync.dedupDone} (${total})`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Deduplicate error', 'error');
+    } finally {
+      setDeduplicating(false);
+    }
+  };
+
   const executeSync = async (targetUrl: string, targetToken: string) => {
+    if (syncingRef.current) return;
     const cleanUrl = targetUrl.trim();
     const cleanToken = targetToken.trim().toUpperCase();
     if (!cleanUrl || !cleanToken) {
       notify(dict.phoneSync.invalidQr, 'error');
       return;
     }
+    syncingRef.current = true;
     setSyncing(true);
     setScanError(null);
     try {
-      const res = await window.api.sync.syncWithPeer(cleanUrl, cleanToken);
+      const res = overwritePhoneFromPc
+        ? await window.api.sync.syncWithPeer(cleanUrl, cleanToken, {
+            overwriteLocalFromPeer: true,
+          })
+        : await window.api.sync.syncWithPeer(cleanUrl, cleanToken);
       const updatedCfg = await window.api.sync.getSyncConfig();
       setSyncConfig(updatedCfg);
       setPeerUrl(updatedCfg.pairedUrl ?? cleanUrl);
       setPairToken(updatedCfg.token ?? cleanToken);
+      setOverwritePhoneFromPc(false);
       await refreshAll();
       bumpDataVersion();
       notify(`${dict.phoneSync.syncSuccess} (${res.pushed}/${res.pulled})`, 'success');
@@ -182,6 +229,7 @@ export function PhoneSyncPage() {
       setScanError(msg);
       notify(`${dict.phoneSync.syncFailed}: ${msg}`, 'error');
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
   };
@@ -201,6 +249,7 @@ export function PhoneSyncPage() {
 
   const startCamera = async () => {
     setScanError(null);
+    scanHandledRef.current = false;
     setScanning(true);
     // Allow React to mount #monke-qr-reader before Html5Qrcode attaches
     setTimeout(async () => {
@@ -211,6 +260,7 @@ export function PhoneSyncPage() {
           { facingMode: 'environment' },
           { fps: 10, qrbox: { width: 220, height: 220 } },
           (decodedText) => {
+            if (scanHandledRef.current) return;
             try {
               const parsed = JSON.parse(decodedText) as {
                 app?: string;
@@ -221,6 +271,7 @@ export function PhoneSyncPage() {
                 setScanError(dict.phoneSync.invalidQr);
                 return;
               }
+              scanHandledRef.current = true;
               setPeerUrl(parsed.url);
               setPairToken(parsed.token);
               void stopCamera();
@@ -380,6 +431,23 @@ export function PhoneSyncPage() {
               </button>
             </div>
 
+            <div className="space-y-1">
+              <label className="block text-[11px] font-semibold text-stone-500 dark:text-stone-400">
+                {dict.phoneSync.syncModeLabel}
+              </label>
+              <select
+                value={serverStatus.mode ?? 'merge'}
+                onChange={(e) => void handleModeChange(e.target.value as SyncMode)}
+                aria-label={dict.phoneSync.syncModeLabel}
+                title={dict.phoneSync.modeHint}
+                className="w-full rounded-xl border border-[#EAE2D7] dark:border-[#2A231F] bg-[#FBF9F5] dark:bg-[#14110F] px-3 py-2 text-xs font-medium text-stone-800 dark:text-stone-200"
+              >
+                <option value="merge">{dict.phoneSync.modeMerge}</option>
+                <option value="adopt_phone">{dict.phoneSync.modeAdoptPhone}</option>
+                <option value="push_pc">{dict.phoneSync.modePushPc}</option>
+              </select>
+            </div>
+
             {serverStatus.running && pairQrDataUrl ? (
               <div className="space-y-3">
                 <div className="flex justify-center">
@@ -460,11 +528,22 @@ export function PhoneSyncPage() {
               </div>
             )}
 
-            <div className="text-xs text-stone-500 dark:text-stone-400 flex items-center justify-between pt-1 border-t border-[#EAE2D7] dark:border-[#2A231F]">
-              <span>{dict.phoneSync.lastSynced}</span>
-              <span className="font-medium tabular-nums">
-                {formatSyncTimestamp(syncConfig.lastSyncedAt, dict.phoneSync.neverSynced)}
-              </span>
+            <div className="text-xs text-stone-500 dark:text-stone-400 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EAE2D7] dark:border-[#2A231F]">
+              <div>
+                <span>{dict.phoneSync.lastSynced}: </span>
+                <span className="font-medium tabular-nums">
+                  {formatSyncTimestamp(syncConfig.lastSyncedAt, dict.phoneSync.neverSynced)}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={deduplicating}
+                onClick={() => void handleDeduplicate()}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#EAE2D7] dark:border-[#2A231F] px-2.5 py-1 text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:text-[#C85A32] hover:border-[#C85A32]/50 cursor-pointer disabled:opacity-50"
+              >
+                <Sparkles className="h-3 w-3" />
+                <span>{dict.phoneSync.dedupBtn}</span>
+              </button>
             </div>
           </section>
         </div>
@@ -542,6 +621,16 @@ export function PhoneSyncPage() {
               />
             </div>
 
+            <label className="flex items-center gap-2 text-xs text-stone-600 dark:text-stone-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={overwritePhoneFromPc}
+                onChange={(e) => setOverwritePhoneFromPc(e.target.checked)}
+                className="rounded border-stone-300 text-[#C85A32] focus:ring-[#C85A32]"
+              />
+              <span>{dict.phoneSync.overwritePhoneOption}</span>
+            </label>
+
             <button
               type="submit"
               disabled={syncing || !peerUrl.trim() || !pairToken.trim()}
@@ -552,11 +641,22 @@ export function PhoneSyncPage() {
             </button>
           </form>
 
-          <div className="text-xs text-stone-500 dark:text-stone-400 flex items-center justify-between pt-2 border-t border-[#EAE2D7] dark:border-[#2A231F]">
-            <span>{dict.phoneSync.lastSynced}</span>
-            <span className="font-medium tabular-nums">
-              {formatSyncTimestamp(syncConfig.lastSyncedAt, dict.phoneSync.neverSynced)}
-            </span>
+          <div className="text-xs text-stone-500 dark:text-stone-400 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EAE2D7] dark:border-[#2A231F]">
+            <div>
+              <span>{dict.phoneSync.lastSynced}: </span>
+              <span className="font-medium tabular-nums">
+                {formatSyncTimestamp(syncConfig.lastSyncedAt, dict.phoneSync.neverSynced)}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={deduplicating}
+              onClick={() => void handleDeduplicate()}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#EAE2D7] dark:border-[#2A231F] px-2.5 py-1 text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:text-[#C85A32] cursor-pointer disabled:opacity-50"
+            >
+              <Sparkles className="h-3 w-3" />
+              <span>{dict.phoneSync.dedupBtn}</span>
+            </button>
           </div>
         </section>
       )}

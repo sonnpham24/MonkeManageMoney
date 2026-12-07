@@ -1,13 +1,19 @@
 import { runInTransaction, type Db } from '../db/database';
 import { getSettings, updateSettings } from '../repositories/settingsRepo';
 import { parseCategoryIdsJson } from '../../shared/categoryUtils';
-import { mergeSyncDatasets } from '../../shared/syncEngine';
+import {
+  deduplicateSyncDataset,
+  mergeSyncDatasets,
+  recomputeWalletBalances,
+} from '../../shared/syncEngine';
 import type {
   CategoryKind,
+  DeduplicateResult,
   RecurringFrequency,
   SyncBudgetRecord,
   SyncCategoryRecord,
   SyncDataset,
+  SyncMode,
   SyncPendingRecurringRecord,
   SyncRecurringRuleRecord,
   SyncTransactionRecord,
@@ -261,275 +267,346 @@ export function exportSyncDataset(db: Db): SyncDataset {
   };
 }
 
+function persistDatasetToDb(db: Db, merged: SyncDataset, replaceAll = false): void {
+  if (replaceAll) {
+    db.exec(`
+      DELETE FROM pending_recurring;
+      DELETE FROM recurring_rules;
+      DELETE FROM budgets;
+      DELETE FROM transactions;
+      DELETE FROM categories;
+      DELETE FROM wallets;
+    `);
+  }
+
+  const upsertCat = db.prepare(`
+    INSERT INTO categories (name, kind, icon, color, is_default, is_archived, sync_id, updated_at, deleted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(sync_id) DO UPDATE SET
+      name = excluded.name,
+      kind = excluded.kind,
+      icon = excluded.icon,
+      color = excluded.color,
+      is_default = excluded.is_default,
+      is_archived = excluded.is_archived,
+      updated_at = excluded.updated_at,
+      deleted_at = excluded.deleted_at
+  `);
+  for (const c of merged.categories) {
+    upsertCat.run(
+      c.name,
+      c.kind,
+      c.icon,
+      c.color,
+      c.isDefault ? 1 : 0,
+      c.isArchived ? 1 : 0,
+      c.syncId,
+      c.updatedAt,
+      c.deletedAt,
+    );
+  }
+
+  const upsertWallet = db.prepare(`
+    INSERT INTO wallets (name, type, currency, exchange_rate, initial_balance, current_balance, is_archived, created_at, sync_id, updated_at, deleted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(sync_id) DO UPDATE SET
+      name = excluded.name,
+      type = excluded.type,
+      currency = excluded.currency,
+      exchange_rate = excluded.exchange_rate,
+      initial_balance = excluded.initial_balance,
+      current_balance = excluded.current_balance,
+      is_archived = excluded.is_archived,
+      updated_at = excluded.updated_at,
+      deleted_at = excluded.deleted_at
+  `);
+  for (const w of merged.wallets) {
+    upsertWallet.run(
+      w.name,
+      w.type,
+      w.currency,
+      w.exchangeRate,
+      w.initialBalance,
+      w.currentBalance,
+      w.isArchived ? 1 : 0,
+      w.createdAt,
+      w.syncId,
+      w.updatedAt,
+      w.deletedAt,
+    );
+  }
+
+  const catSyncToId = new Map<string, number>(
+    (db.prepare('SELECT id, sync_id FROM categories').all() as Array<{ id: number; sync_id: string }>).map(
+      (r) => [r.sync_id, r.id],
+    ),
+  );
+  const walletSyncToId = new Map<string, number>(
+    (db.prepare('SELECT id, sync_id FROM wallets').all() as Array<{ id: number; sync_id: string }>).map(
+      (r) => [r.sync_id, r.id],
+    ),
+  );
+
+  const upsertRule = db.prepare(`
+    INSERT INTO recurring_rules
+      (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, category_ids_json, note, tags_json, frequency, next_due_date, time_of_day, is_active, sync_id, updated_at, deleted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(sync_id) DO UPDATE SET
+      type = excluded.type,
+      amount = excluded.amount,
+      wallet_id = excluded.wallet_id,
+      destination_wallet_id = excluded.destination_wallet_id,
+      destination_amount = excluded.destination_amount,
+      category_id = excluded.category_id,
+      category_ids_json = excluded.category_ids_json,
+      note = excluded.note,
+      tags_json = excluded.tags_json,
+      frequency = excluded.frequency,
+      next_due_date = excluded.next_due_date,
+      time_of_day = excluded.time_of_day,
+      is_active = excluded.is_active,
+      updated_at = excluded.updated_at,
+      deleted_at = excluded.deleted_at
+  `);
+  for (const r of merged.recurringRules) {
+    const wId = walletSyncToId.get(r.walletSyncId);
+    if (!wId) continue;
+    const destId = r.destinationWalletSyncId
+      ? (walletSyncToId.get(r.destinationWalletSyncId) ?? null)
+      : null;
+    const incomingCatSyncs =
+      r.categorySyncIds && r.categorySyncIds.length > 0
+        ? r.categorySyncIds
+        : r.categorySyncId
+          ? [r.categorySyncId]
+          : [];
+    const resolvedCatIds = incomingCatSyncs
+      .map((s) => catSyncToId.get(s))
+      .filter((id): id is number => id != null);
+    upsertRule.run(
+      r.type,
+      r.amount,
+      wId,
+      destId,
+      r.destinationAmount,
+      resolvedCatIds[0] ?? null,
+      JSON.stringify(resolvedCatIds),
+      r.note,
+      JSON.stringify(r.tags),
+      r.frequency,
+      r.nextDueDate,
+      r.timeOfDay,
+      r.isActive ? 1 : 0,
+      r.syncId,
+      r.updatedAt,
+      r.deletedAt,
+    );
+  }
+
+  const ruleSyncToId = new Map<string, number>(
+    (
+      db.prepare('SELECT id, sync_id FROM recurring_rules').all() as Array<{
+        id: number;
+        sync_id: string;
+      }>
+    ).map((r) => [r.sync_id, r.id]),
+  );
+
+  // Process soft-deleted budgets first so partial unique index never collides with restored/new active rows
+  const sortedBudgets = [...merged.budgets].sort((a, b) => {
+    if (a.deletedAt && !b.deletedAt) return -1;
+    if (!a.deletedAt && b.deletedAt) return 1;
+    return 0;
+  });
+  const upsertBudget = db.prepare(`
+    INSERT INTO budgets (month, category_id, limit_amount, sync_id, updated_at, deleted_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(sync_id) DO UPDATE SET
+      month = excluded.month,
+      category_id = excluded.category_id,
+      limit_amount = excluded.limit_amount,
+      updated_at = excluded.updated_at,
+      deleted_at = excluded.deleted_at
+  `);
+  for (const b of sortedBudgets) {
+    const catId = b.categorySyncId ? (catSyncToId.get(b.categorySyncId) ?? null) : null;
+    upsertBudget.run(b.month, catId, b.limitAmount, b.syncId, b.updatedAt, b.deletedAt);
+  }
+
+  const upsertTx = db.prepare(`
+    INSERT INTO transactions
+      (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, category_ids_json, occurred_at, note, tags_json, recurring_id, created_at, updated_at, sync_id, deleted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(sync_id) DO UPDATE SET
+      type = excluded.type,
+      amount = excluded.amount,
+      wallet_id = excluded.wallet_id,
+      destination_wallet_id = excluded.destination_wallet_id,
+      destination_amount = excluded.destination_amount,
+      category_id = excluded.category_id,
+      category_ids_json = excluded.category_ids_json,
+      occurred_at = excluded.occurred_at,
+      note = excluded.note,
+      tags_json = excluded.tags_json,
+      recurring_id = excluded.recurring_id,
+      updated_at = excluded.updated_at,
+      deleted_at = excluded.deleted_at
+  `);
+  for (const t of merged.transactions) {
+    const wId = walletSyncToId.get(t.walletSyncId);
+    if (!wId) continue;
+    const destId = t.destinationWalletSyncId
+      ? (walletSyncToId.get(t.destinationWalletSyncId) ?? null)
+      : null;
+    const incomingCatSyncs =
+      t.categorySyncIds && t.categorySyncIds.length > 0
+        ? t.categorySyncIds
+        : t.categorySyncId
+          ? [t.categorySyncId]
+          : [];
+    const resolvedCatIds = incomingCatSyncs
+      .map((s) => catSyncToId.get(s))
+      .filter((id): id is number => id != null);
+    const recId = t.recurringSyncId ? (ruleSyncToId.get(t.recurringSyncId) ?? null) : null;
+    upsertTx.run(
+      t.type,
+      t.amount,
+      wId,
+      destId,
+      t.destinationAmount,
+      resolvedCatIds[0] ?? null,
+      JSON.stringify(resolvedCatIds),
+      t.occurredAt,
+      t.note,
+      JSON.stringify(t.tags),
+      recId,
+      t.createdAt,
+      t.updatedAt,
+      t.syncId,
+      t.deletedAt,
+    );
+  }
+
+  // Process active pending items before tombstones to avoid idx_pending_rule_due unique collisions
+  const sortedPending = [...merged.pendingRecurring].sort((a, b) => {
+    if (!a.deletedAt && b.deletedAt) return -1;
+    if (a.deletedAt && !b.deletedAt) return 1;
+    return 0;
+  });
+  const deleteCollidingPending = db.prepare(
+    'DELETE FROM pending_recurring WHERE rule_id = ? AND due_date = ? AND sync_id != ?',
+  );
+  const upsertPending = db.prepare(`
+    INSERT INTO pending_recurring (rule_id, due_date, status, snapshot_json, sync_id, updated_at, deleted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(sync_id) DO UPDATE SET
+      rule_id = excluded.rule_id,
+      due_date = excluded.due_date,
+      status = excluded.status,
+      snapshot_json = excluded.snapshot_json,
+      updated_at = excluded.updated_at,
+      deleted_at = excluded.deleted_at
+  `);
+  const seenRuleDue = new Set<string>();
+  for (const p of sortedPending) {
+    const ruleId = ruleSyncToId.get(p.ruleSyncId);
+    if (!ruleId) continue;
+    const key = `${ruleId}::${p.dueDate}`;
+    if (seenRuleDue.has(key)) continue;
+    seenRuleDue.add(key);
+
+    const resolvedWalletId = p.snapshot.walletSyncId
+      ? (walletSyncToId.get(p.snapshot.walletSyncId) ?? p.snapshot.walletId)
+      : p.snapshot.walletId;
+    const resolvedDestId = p.snapshot.destinationWalletSyncId
+      ? (walletSyncToId.get(p.snapshot.destinationWalletSyncId) ?? null)
+      : p.snapshot.destinationWalletId;
+    const resolvedCatId = p.snapshot.categorySyncId
+      ? (catSyncToId.get(p.snapshot.categorySyncId) ?? null)
+      : p.snapshot.categoryId;
+    const resolvedCatIds =
+      p.snapshot.categorySyncIds && p.snapshot.categorySyncIds.length > 0
+        ? p.snapshot.categorySyncIds
+            .map((s) => catSyncToId.get(s))
+            .filter((id): id is number => id != null)
+        : resolvedCatId != null
+          ? [resolvedCatId]
+          : [];
+
+    deleteCollidingPending.run(ruleId, p.dueDate, p.syncId);
+    upsertPending.run(
+      ruleId,
+      p.dueDate,
+      p.status,
+      JSON.stringify({
+        ...p.snapshot,
+        walletId: resolvedWalletId,
+        destinationWalletId: resolvedDestId,
+        categoryId: resolvedCatIds[0] ?? resolvedCatId,
+        categoryIds: resolvedCatIds,
+      }),
+      p.syncId,
+      p.updatedAt,
+      p.deletedAt,
+    );
+  }
+
+  if (merged.settings?.primaryCurrency) {
+    updateSettings(db, { primaryCurrency: merged.settings.primaryCurrency });
+  }
+}
+
+export function deduplicateLocalDatabase(db: Db): DeduplicateResult {
+  return runInTransaction(db, () => {
+    const current = exportSyncDataset(db);
+    const { dataset, removed } = deduplicateSyncDataset(current);
+    const totalRemoved =
+      removed.removedCategories +
+      removed.removedWallets +
+      removed.removedTransactions +
+      removed.removedBudgets +
+      removed.removedRecurring;
+    if (totalRemoved > 0) {
+      persistDatasetToDb(db, dataset, false);
+    }
+    return removed;
+  });
+}
+
 export function applyIncomingSyncDataset(
   db: Db,
   incoming: SyncDataset,
+  mode: SyncMode = 'merge',
 ): { merged: SyncDataset; appliedCount: number } {
   return runInTransaction(db, () => {
+    if (mode === 'adopt_phone') {
+      // Exact mirror from Phone -> PC without letting old PC tombstones/records touch Phone
+      const normalizedIncoming: SyncDataset = {
+        ...incoming,
+        wallets: recomputeWalletBalances(incoming.wallets, incoming.transactions),
+      };
+      persistDatasetToDb(db, normalizedIncoming, true);
+      return {
+        merged: incoming,
+        appliedCount:
+          incoming.transactions.filter((t) => t.deletedAt == null).length +
+          incoming.wallets.filter((w) => w.deletedAt == null).length,
+      };
+    }
+
+    if (mode === 'push_pc') {
+      const local = exportSyncDataset(db);
+      const { dataset: cleanLocal } = deduplicateSyncDataset(local);
+      persistDatasetToDb(db, cleanLocal, false);
+      return {
+        merged: exportSyncDataset(db),
+        appliedCount: 0,
+      };
+    }
+
     const local = exportSyncDataset(db);
     const { merged, appliedCount } = mergeSyncDatasets(local, incoming);
-
-    const upsertCat = db.prepare(`
-      INSERT INTO categories (name, kind, icon, color, is_default, is_archived, sync_id, updated_at, deleted_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(sync_id) DO UPDATE SET
-        name = excluded.name,
-        kind = excluded.kind,
-        icon = excluded.icon,
-        color = excluded.color,
-        is_default = excluded.is_default,
-        is_archived = excluded.is_archived,
-        updated_at = excluded.updated_at,
-        deleted_at = excluded.deleted_at
-    `);
-    for (const c of merged.categories) {
-      upsertCat.run(
-        c.name,
-        c.kind,
-        c.icon,
-        c.color,
-        c.isDefault ? 1 : 0,
-        c.isArchived ? 1 : 0,
-        c.syncId,
-        c.updatedAt,
-        c.deletedAt,
-      );
-    }
-
-    const upsertWallet = db.prepare(`
-      INSERT INTO wallets (name, type, currency, exchange_rate, initial_balance, current_balance, is_archived, created_at, sync_id, updated_at, deleted_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(sync_id) DO UPDATE SET
-        name = excluded.name,
-        type = excluded.type,
-        currency = excluded.currency,
-        exchange_rate = excluded.exchange_rate,
-        initial_balance = excluded.initial_balance,
-        current_balance = excluded.current_balance,
-        is_archived = excluded.is_archived,
-        updated_at = excluded.updated_at,
-        deleted_at = excluded.deleted_at
-    `);
-    for (const w of merged.wallets) {
-      upsertWallet.run(
-        w.name,
-        w.type,
-        w.currency,
-        w.exchangeRate,
-        w.initialBalance,
-        w.currentBalance,
-        w.isArchived ? 1 : 0,
-        w.createdAt,
-        w.syncId,
-        w.updatedAt,
-        w.deletedAt,
-      );
-    }
-
-    const catSyncToId = new Map<string, number>(
-      (db.prepare('SELECT id, sync_id FROM categories').all() as Array<{ id: number; sync_id: string }>).map(
-        (r) => [r.sync_id, r.id],
-      ),
-    );
-    const walletSyncToId = new Map<string, number>(
-      (db.prepare('SELECT id, sync_id FROM wallets').all() as Array<{ id: number; sync_id: string }>).map(
-        (r) => [r.sync_id, r.id],
-      ),
-    );
-
-    const upsertRule = db.prepare(`
-      INSERT INTO recurring_rules
-        (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, category_ids_json, note, tags_json, frequency, next_due_date, time_of_day, is_active, sync_id, updated_at, deleted_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(sync_id) DO UPDATE SET
-        type = excluded.type,
-        amount = excluded.amount,
-        wallet_id = excluded.wallet_id,
-        destination_wallet_id = excluded.destination_wallet_id,
-        destination_amount = excluded.destination_amount,
-        category_id = excluded.category_id,
-        category_ids_json = excluded.category_ids_json,
-        note = excluded.note,
-        tags_json = excluded.tags_json,
-        frequency = excluded.frequency,
-        next_due_date = excluded.next_due_date,
-        time_of_day = excluded.time_of_day,
-        is_active = excluded.is_active,
-        updated_at = excluded.updated_at,
-        deleted_at = excluded.deleted_at
-    `);
-    for (const r of merged.recurringRules) {
-      const wId = walletSyncToId.get(r.walletSyncId);
-      if (!wId) continue;
-      const destId = r.destinationWalletSyncId
-        ? (walletSyncToId.get(r.destinationWalletSyncId) ?? null)
-        : null;
-      const incomingCatSyncs =
-        r.categorySyncIds && r.categorySyncIds.length > 0
-          ? r.categorySyncIds
-          : r.categorySyncId
-            ? [r.categorySyncId]
-            : [];
-      const resolvedCatIds = incomingCatSyncs
-        .map((s) => catSyncToId.get(s))
-        .filter((id): id is number => id != null);
-      upsertRule.run(
-        r.type,
-        r.amount,
-        wId,
-        destId,
-        r.destinationAmount,
-        resolvedCatIds[0] ?? null,
-        JSON.stringify(resolvedCatIds),
-        r.note,
-        JSON.stringify(r.tags),
-        r.frequency,
-        r.nextDueDate,
-        r.timeOfDay,
-        r.isActive ? 1 : 0,
-        r.syncId,
-        r.updatedAt,
-        r.deletedAt,
-      );
-    }
-
-    const ruleSyncToId = new Map<string, number>(
-      (
-        db.prepare('SELECT id, sync_id FROM recurring_rules').all() as Array<{
-          id: number;
-          sync_id: string;
-        }>
-      ).map((r) => [r.sync_id, r.id]),
-    );
-
-    // Process soft-deleted budgets first so partial unique index never collides with restored/new active rows
-    const sortedBudgets = [...merged.budgets].sort((a, b) => {
-      if (a.deletedAt && !b.deletedAt) return -1;
-      if (!a.deletedAt && b.deletedAt) return 1;
-      return 0;
-    });
-    const upsertBudget = db.prepare(`
-      INSERT INTO budgets (month, category_id, limit_amount, sync_id, updated_at, deleted_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(sync_id) DO UPDATE SET
-        month = excluded.month,
-        category_id = excluded.category_id,
-        limit_amount = excluded.limit_amount,
-        updated_at = excluded.updated_at,
-        deleted_at = excluded.deleted_at
-    `);
-    for (const b of sortedBudgets) {
-      const catId = b.categorySyncId ? (catSyncToId.get(b.categorySyncId) ?? null) : null;
-      upsertBudget.run(b.month, catId, b.limitAmount, b.syncId, b.updatedAt, b.deletedAt);
-    }
-
-    const upsertTx = db.prepare(`
-      INSERT INTO transactions
-        (type, amount, wallet_id, destination_wallet_id, destination_amount, category_id, category_ids_json, occurred_at, note, tags_json, recurring_id, created_at, updated_at, sync_id, deleted_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(sync_id) DO UPDATE SET
-        type = excluded.type,
-        amount = excluded.amount,
-        wallet_id = excluded.wallet_id,
-        destination_wallet_id = excluded.destination_wallet_id,
-        destination_amount = excluded.destination_amount,
-        category_id = excluded.category_id,
-        category_ids_json = excluded.category_ids_json,
-        occurred_at = excluded.occurred_at,
-        note = excluded.note,
-        tags_json = excluded.tags_json,
-        recurring_id = excluded.recurring_id,
-        updated_at = excluded.updated_at,
-        deleted_at = excluded.deleted_at
-    `);
-    for (const t of merged.transactions) {
-      const wId = walletSyncToId.get(t.walletSyncId);
-      if (!wId) continue;
-      const destId = t.destinationWalletSyncId
-        ? (walletSyncToId.get(t.destinationWalletSyncId) ?? null)
-        : null;
-      const incomingCatSyncs =
-        t.categorySyncIds && t.categorySyncIds.length > 0
-          ? t.categorySyncIds
-          : t.categorySyncId
-            ? [t.categorySyncId]
-            : [];
-      const resolvedCatIds = incomingCatSyncs
-        .map((s) => catSyncToId.get(s))
-        .filter((id): id is number => id != null);
-      const recId = t.recurringSyncId ? (ruleSyncToId.get(t.recurringSyncId) ?? null) : null;
-      upsertTx.run(
-        t.type,
-        t.amount,
-        wId,
-        destId,
-        t.destinationAmount,
-        resolvedCatIds[0] ?? null,
-        JSON.stringify(resolvedCatIds),
-        t.occurredAt,
-        t.note,
-        JSON.stringify(t.tags),
-        recId,
-        t.createdAt,
-        t.updatedAt,
-        t.syncId,
-        t.deletedAt,
-      );
-    }
-
-    const upsertPending = db.prepare(`
-      INSERT INTO pending_recurring (rule_id, due_date, status, snapshot_json, sync_id, updated_at, deleted_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(sync_id) DO UPDATE SET
-        rule_id = excluded.rule_id,
-        due_date = excluded.due_date,
-        status = excluded.status,
-        snapshot_json = excluded.snapshot_json,
-        updated_at = excluded.updated_at,
-        deleted_at = excluded.deleted_at
-    `);
-    for (const p of merged.pendingRecurring) {
-      const ruleId = ruleSyncToId.get(p.ruleSyncId);
-      if (!ruleId) continue;
-      const resolvedWalletId = p.snapshot.walletSyncId
-        ? (walletSyncToId.get(p.snapshot.walletSyncId) ?? p.snapshot.walletId)
-        : p.snapshot.walletId;
-      const resolvedDestId = p.snapshot.destinationWalletSyncId
-        ? (walletSyncToId.get(p.snapshot.destinationWalletSyncId) ?? null)
-        : p.snapshot.destinationWalletId;
-      const resolvedCatId = p.snapshot.categorySyncId
-        ? (catSyncToId.get(p.snapshot.categorySyncId) ?? null)
-        : p.snapshot.categoryId;
-      const resolvedCatIds =
-        p.snapshot.categorySyncIds && p.snapshot.categorySyncIds.length > 0
-          ? p.snapshot.categorySyncIds
-              .map((s) => catSyncToId.get(s))
-              .filter((id): id is number => id != null)
-          : resolvedCatId != null
-            ? [resolvedCatId]
-            : [];
-
-      upsertPending.run(
-        ruleId,
-        p.dueDate,
-        p.status,
-        JSON.stringify({
-          ...p.snapshot,
-          walletId: resolvedWalletId,
-          destinationWalletId: resolvedDestId,
-          categoryId: resolvedCatIds[0] ?? resolvedCatId,
-          categoryIds: resolvedCatIds,
-        }),
-        p.syncId,
-        p.updatedAt,
-        p.deletedAt,
-      );
-    }
-
-    if (merged.settings?.primaryCurrency) {
-      updateSettings(db, { primaryCurrency: merged.settings.primaryCurrency });
-    }
-
+    persistDatasetToDb(db, merged, false);
     return { merged: exportSyncDataset(db), appliedCount };
   });
 }

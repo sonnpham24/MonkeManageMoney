@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import pkg from '../../package.json';
 import {
   roundMoney,
   suggestTransferDestinationAmount,
@@ -19,7 +20,11 @@ import {
   toLocalDateStr,
   toLocalDateTimeStr,
 } from '../shared/dateUtils';
-import { mergeSyncDatasets, recomputeWalletBalances } from '../shared/syncEngine';
+import {
+  deduplicateSyncDataset,
+  mergeSyncDatasets,
+  recomputeWalletBalances,
+} from '../shared/syncEngine';
 import {
   createInitialMobileState,
   createUuid,
@@ -152,6 +157,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
   let statePromise: Promise<MobileStoreState> | null = null;
   let sessionUnlocked = true;
   let initializedLock = false;
+  let syncInFlight: Promise<SyncRunResult> | null = null;
   const syncListeners = new Set<() => void>();
 
   async function getState(): Promise<MobileStoreState> {
@@ -1472,7 +1478,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
     updater: {
       getState: async (): Promise<UpdaterState> => ({
         status: 'not-packaged',
-        currentVersion: '1.0.1',
+        currentVersion: pkg.version,
         availableVersion: null,
         releaseNotes: null,
         downloadPercent: 0,
@@ -1480,7 +1486,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
       }),
       checkForUpdates: async () => ({
         status: 'not-packaged',
-        currentVersion: '1.0.1',
+        currentVersion: pkg.version,
         availableVersion: null,
         releaseNotes: null,
         downloadPercent: 0,
@@ -1505,6 +1511,17 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
       stopServer: async () => {
         throw new Error('LAN server runs on Desktop');
       },
+      setServerMode: async () => {
+        throw new Error('LAN server runs on Desktop');
+      },
+      deduplicateLocal: async () => {
+        const st = await getState();
+        const { dataset, removed } = deduplicateSyncDataset(st.dataset);
+        st.dataset = dataset;
+        await persist(st);
+        syncListeners.forEach((cb) => cb());
+        return removed;
+      },
       getSyncConfig: async (): Promise<SyncConfig> => (await getState()).syncConfig,
       saveSyncConfig: async (patch) => {
         const st = await getState();
@@ -1512,80 +1529,98 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
         await persist(st);
         return st.syncConfig;
       },
-      syncWithPeer: async (url: string, token: string): Promise<SyncRunResult> => {
-        const st = await getState();
-        const cleanUrl = url.trim().replace(/\/+$/, '');
-        const cleanToken = token.trim().toUpperCase();
-
-        // On first-ever pairing with an untouched phone (0 transactions), send empty dataset
-        // so phone cleanly adopts Desktop's wallets/categories without duplicating "Tiền mặt"
-        const isFirstUnusedPair =
-          st.syncConfig.lastSyncedAt == null &&
-          st.dataset.transactions.filter((t) => t.deletedAt == null).length === 0;
-
-        const outgoing: SyncDataset = isFirstUnusedPair
-          ? {
-              wallets: [],
-              categories: [],
-              transactions: [],
-              budgets: [],
-              recurringRules: [],
-              pendingRecurring: [],
-            }
-          : st.dataset;
-
-        const resp = await fetch(`${cleanUrl}/api/sync/exchange`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Sync-Token': cleanToken,
-          },
-          body: JSON.stringify({ dataset: outgoing }),
-        });
-
-        if (!resp.ok) {
-          throw new Error(resp.status === 401 ? 'INVALID_TOKEN' : `HTTP_${resp.status}`);
+      syncWithPeer: async (
+        url: string,
+        token: string,
+        options?: { overwriteLocalFromPeer?: boolean },
+      ): Promise<SyncRunResult> => {
+        if (syncInFlight) {
+          return syncInFlight;
         }
+        const task = (async (): Promise<SyncRunResult> => {
+          const st = await getState();
+          const cleanUrl = url.trim().replace(/\/+$/, '');
+          const cleanToken = token.trim().toUpperCase();
 
-        const json = (await resp.json()) as {
-          ok: boolean;
-          syncedAt: string;
-          appliedCount: number;
-          dataset: SyncDataset;
-          error?: string;
-        };
+          // On first-ever pairing with an untouched phone (0 transactions) OR explicit overwrite request,
+          // send empty dataset so phone cleanly adopts Desktop's clean state
+          const isFirstUnusedPair =
+            st.syncConfig.lastSyncedAt == null &&
+            st.dataset.transactions.filter((t) => t.deletedAt == null).length === 0;
+          const adoptPeerDirectly = Boolean(options?.overwriteLocalFromPeer) || isFirstUnusedPair;
 
-        if (!json.ok || !json.dataset) {
-          throw new Error(json.error || 'SYNC_FAILED');
-        }
+          const outgoing: SyncDataset = adoptPeerDirectly
+            ? {
+                wallets: [],
+                categories: [],
+                transactions: [],
+                budgets: [],
+                recurringRules: [],
+                pendingRecurring: [],
+              }
+            : st.dataset;
 
-        if (isFirstUnusedPair) {
-          st.dataset = json.dataset;
-          if (json.dataset.settings) {
-            st.settings = {
-              ...st.settings,
-              ...json.dataset.settings,
-            };
+          const resp = await fetch(`${cleanUrl}/api/sync/exchange`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Sync-Token': cleanToken,
+            },
+            body: JSON.stringify({ dataset: outgoing }),
+          });
+
+          if (!resp.ok) {
+            throw new Error(resp.status === 401 ? 'INVALID_TOKEN' : `HTTP_${resp.status}`);
           }
-        } else {
-          const { merged } = mergeSyncDatasets(st.dataset, json.dataset);
-          st.dataset = merged;
+
+          const json = (await resp.json()) as {
+            ok: boolean;
+            syncedAt: string;
+            appliedCount: number;
+            dataset: SyncDataset;
+            error?: string;
+          };
+
+          if (!json.ok || !json.dataset) {
+            throw new Error(json.error || 'SYNC_FAILED');
+          }
+
+          if (adoptPeerDirectly) {
+            const { dataset: cleanIncoming } = deduplicateSyncDataset(json.dataset);
+            st.dataset = cleanIncoming;
+            if (json.dataset.settings) {
+              st.settings = {
+                ...st.settings,
+                ...json.dataset.settings,
+              };
+            }
+          } else {
+            const { merged } = mergeSyncDatasets(st.dataset, json.dataset);
+            st.dataset = merged;
+          }
+
+          st.syncConfig = {
+            pairedUrl: cleanUrl,
+            token: cleanToken,
+            lastSyncedAt: json.syncedAt,
+          };
+          await persist(st);
+          syncListeners.forEach((cb) => cb());
+
+          return {
+            ok: true,
+            syncedAt: json.syncedAt,
+            pushed: json.appliedCount ?? 0,
+            pulled: st.dataset.transactions.filter((t) => t.deletedAt == null).length,
+          };
+        })();
+
+        syncInFlight = task;
+        try {
+          return await task;
+        } finally {
+          syncInFlight = null;
         }
-
-        st.syncConfig = {
-          pairedUrl: cleanUrl,
-          token: cleanToken,
-          lastSyncedAt: json.syncedAt,
-        };
-        await persist(st);
-        syncListeners.forEach((cb) => cb());
-
-        return {
-          ok: true,
-          syncedAt: json.syncedAt,
-          pushed: json.appliedCount ?? 0,
-          pulled: st.dataset.transactions.filter((t) => t.deletedAt == null).length,
-        };
       },
       onRemoteSync: (cb) => {
         syncListeners.add(cb);

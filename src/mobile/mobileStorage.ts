@@ -1,5 +1,9 @@
 import { recomputeWalletBalances } from '../shared/syncEngine';
 import { toLocalDateTimeStr } from '../shared/dateUtils';
+import {
+  DEFAULT_CASH_WALLET_SYNC_ID,
+  DEFAULT_SEED_CATEGORIES,
+} from '../shared/seedDefaults';
 import type {
   AppSettings,
   SyncCategoryRecord,
@@ -40,31 +44,15 @@ function createUuid(): string {
   });
 }
 
-const DEFAULT_CATEGORIES: Array<{ name: string; kind: 'income' | 'expense'; icon: string; color: string }> = [
-  { name: 'Ăn uống', kind: 'expense', icon: 'Utensils', color: '#f97316' },
-  { name: 'Di chuyển', kind: 'expense', icon: 'Car', color: '#3b82f6' },
-  { name: 'Nhà cửa & Hóa đơn', kind: 'expense', icon: 'Home', color: '#8b5cf6' },
-  { name: 'Mua sắm', kind: 'expense', icon: 'ShoppingBag', color: '#ec4899' },
-  { name: 'Sức khỏe', kind: 'expense', icon: 'HeartPulse', color: '#ef4444' },
-  { name: 'Giải trí', kind: 'expense', icon: 'Gamepad2', color: '#14b8a6' },
-  { name: 'Giáo dục', kind: 'expense', icon: 'BookOpen', color: '#6366f1' },
-  { name: 'Chi khác', kind: 'expense', icon: 'MoreHorizontal', color: '#64748b' },
-  { name: 'Lương', kind: 'income', icon: 'Briefcase', color: '#10b981' },
-  { name: 'Thưởng', kind: 'income', icon: 'Gift', color: '#22c55e' },
-  { name: 'Đầu tư', kind: 'income', icon: 'TrendingUp', color: '#06b6d4' },
-  { name: 'Thu khác', kind: 'income', icon: 'PlusCircle', color: '#64748b' },
-];
-
 export function createInitialMobileState(): MobileStoreState {
   const nowIso = new Date().toISOString();
   const idMap: Record<string, number> = {};
   let nextId = 1;
 
-  const categories: SyncCategoryRecord[] = DEFAULT_CATEGORIES.map((c) => {
-    const syncId = createUuid();
-    idMap[syncId] = nextId++;
+  const categories: SyncCategoryRecord[] = DEFAULT_SEED_CATEGORIES.map((c) => {
+    idMap[c.syncId] = nextId++;
     return {
-      syncId,
+      syncId: c.syncId,
       updatedAt: nowIso,
       deletedAt: null,
       name: c.name,
@@ -76,7 +64,7 @@ export function createInitialMobileState(): MobileStoreState {
     };
   });
 
-  const walletSyncId = createUuid();
+  const walletSyncId = DEFAULT_CASH_WALLET_SYNC_ID;
   idMap[walletSyncId] = nextId++;
   const wallets: SyncWalletRecord[] = [
     {

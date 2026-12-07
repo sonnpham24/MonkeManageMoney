@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import type { Db } from '../db/database';
 import { applyIncomingSyncDataset } from './syncService';
-import type { LanServerStatus, SyncDataset } from '../../shared/types';
+import type { LanServerStatus, SyncDataset, SyncMode } from '../../shared/types';
 
 const DEFAULT_APK_GITHUB_URL =
   'https://github.com/sonnpham24/MonkeManageMoney/releases/latest/download/MonkeManageMoney.apk';
@@ -72,12 +72,20 @@ export class LanSyncServer {
   private server: http.Server | null = null;
   private port: number | null = null;
   private token: string | null = null;
+  private mode: SyncMode = 'merge';
+  private exchangeQueue: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly db: Db,
     private readonly onSynced?: () => void,
     private readonly apkUrl: string = DEFAULT_APK_GITHUB_URL,
+    private readonly onBeforeAdoptPhone?: () => void,
   ) {}
+
+  setMode(mode: SyncMode): LanServerStatus {
+    this.mode = mode;
+    return this.getStatus();
+  }
 
   getStatus(): LanServerStatus {
     const running = this.server !== null && this.port !== null;
@@ -90,6 +98,7 @@ export class LanSyncServer {
       urls,
       port: this.port,
       token: this.token,
+      mode: this.mode,
       apkUrl: this.apkUrl,
       lanApkUrl: null,
     };
@@ -136,7 +145,22 @@ export class LanSyncServer {
             return;
           }
 
-          const { merged, appliedCount } = applyIncomingSyncDataset(this.db, body.dataset);
+          const result = await new Promise<{ merged: SyncDataset; appliedCount: number }>(
+            (resolve, reject) => {
+              this.exchangeQueue = this.exchangeQueue.then(async () => {
+                try {
+                  if (this.mode === 'adopt_phone') {
+                    this.onBeforeAdoptPhone?.();
+                  }
+                  const out = applyIncomingSyncDataset(this.db, body.dataset!, this.mode);
+                  resolve(out);
+                } catch (e) {
+                  reject(e);
+                }
+              });
+            },
+          );
+
           this.onSynced?.();
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');
@@ -144,8 +168,8 @@ export class LanSyncServer {
             JSON.stringify({
               ok: true,
               syncedAt: new Date().toISOString(),
-              appliedCount,
-              dataset: merged,
+              appliedCount: result.appliedCount,
+              dataset: result.merged,
             }),
           );
         } catch (err) {
