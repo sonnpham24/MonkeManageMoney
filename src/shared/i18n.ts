@@ -47,7 +47,9 @@ export interface I18nDict {
   periods: {
     day: string;
     week: string;
+    lastWeek: string;
     month: string;
+    lastMonth: string;
     year: string;
     custom: string;
   };
@@ -63,6 +65,27 @@ export interface I18nDict {
     totalIncome: string;
     totalExpense: string;
     netCashflow: string;
+    presetIncomeExpense: string;
+    budgetVsAvailable: string;
+    budgetLabel: string;
+    availableBalanceLabel: string;
+    selectWallets: string;
+    selectAllWallets: string;
+    noOverallBudget: string;
+    setBudgetNow: string;
+    spendingPaceTitle: string;
+    savingsRate: string;
+    avgDailySpend: string;
+    projectedPeriodSpend: string;
+    periodEnded: string;
+    overProjectedBudget: string;
+    categoryComparisonTitle: string;
+    currentPeriod: string;
+    previousPeriod: string;
+    newInPeriod: string;
+    topExpensesAndWallets: string;
+    topExpenses: string;
+    expenseByWallet: string;
     categoryBreakdown: string;
     incomeVsExpense: string;
     walletBalances: string;
@@ -322,7 +345,9 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
     periods: {
       day: 'Hôm nay',
       week: 'Tuần này',
+      lastWeek: 'Tuần trước',
       month: 'Tháng này',
+      lastMonth: 'Tháng trước',
       year: 'Năm nay',
       custom: 'Tùy chọn',
     },
@@ -338,6 +363,27 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       totalIncome: 'Tổng thu trong kỳ',
       totalExpense: 'Tổng chi trong kỳ',
       netCashflow: 'Chênh lệch Thu - Chi',
+      presetIncomeExpense: 'Tổng Thu vs Chi trong kỳ',
+      budgetVsAvailable: 'Chi tiêu vs Ngân sách tháng vs Số tiền hiện có',
+      budgetLabel: 'Ngân sách tháng',
+      availableBalanceLabel: 'Số tiền hiện có',
+      selectWallets: 'Chọn ví tính số dư',
+      selectAllWallets: 'Chọn tất cả',
+      noOverallBudget: 'Chưa đặt ngân sách tổng tháng này',
+      setBudgetNow: 'Đặt ngân sách',
+      spendingPaceTitle: 'Tỉ lệ tiết kiệm & Nhịp độ chi tiêu',
+      savingsRate: 'Tỉ lệ tiết kiệm',
+      avgDailySpend: 'TB chi / ngày',
+      projectedPeriodSpend: 'Dự báo hết kỳ',
+      periodEnded: 'Đã kết thúc kỳ',
+      overProjectedBudget: 'Có nguy cơ vượt ngân sách tháng',
+      categoryComparisonTitle: 'Biến động danh mục so với kỳ trước',
+      currentPeriod: 'Kỳ này',
+      previousPeriod: 'Kỳ trước',
+      newInPeriod: 'Mới',
+      topExpensesAndWallets: 'Khoản chi lớn & Tỷ trọng theo Ví',
+      topExpenses: 'Top 5 khoản chi lớn nhất',
+      expenseByWallet: 'Chi tiêu theo Ví',
       categoryBreakdown: 'Cơ cấu theo danh mục',
       incomeVsExpense: 'Xu hướng Thu vs Chi',
       walletBalances: 'Số dư từng ví',
@@ -595,7 +641,9 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
     periods: {
       day: 'Today',
       week: 'This week',
+      lastWeek: 'Last week',
       month: 'This month',
+      lastMonth: 'Last month',
       year: 'This year',
       custom: 'Custom',
     },
@@ -611,6 +659,27 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       totalIncome: 'Total Income',
       totalExpense: 'Total Expense',
       netCashflow: 'Net Cashflow',
+      presetIncomeExpense: 'Total Income vs Expense',
+      budgetVsAvailable: 'Expense vs Monthly Budget vs Available Cash',
+      budgetLabel: 'Monthly Budget',
+      availableBalanceLabel: 'Available Cash',
+      selectWallets: 'Select wallets',
+      selectAllWallets: 'Select all',
+      noOverallBudget: 'No overall budget set for this month',
+      setBudgetNow: 'Set budget',
+      spendingPaceTitle: 'Savings Rate & Spending Pace',
+      savingsRate: 'Savings rate',
+      avgDailySpend: 'Avg spend / day',
+      projectedPeriodSpend: 'Projected spend',
+      periodEnded: 'Period completed',
+      overProjectedBudget: 'Pace exceeds monthly budget',
+      categoryComparisonTitle: 'Category Change vs Previous Period',
+      currentPeriod: 'Current',
+      previousPeriod: 'Previous',
+      newInPeriod: 'New',
+      topExpensesAndWallets: 'Top Expenses & Spend by Wallet',
+      topExpenses: 'Top 5 Largest Expenses',
+      expenseByWallet: 'Spend by Wallet',
       categoryBreakdown: 'Category Breakdown',
       incomeVsExpense: 'Income vs Expense Trend',
       walletBalances: 'Wallet Balances',

@@ -17,13 +17,19 @@ import {
   formatIsoToDm,
   formatIsoToDmy,
   formatMonthToMy,
+  getBudgetTargetMonth,
   getPeriodBounds,
+  getPreviousPeriodBounds,
   normalizeImportDateTime,
   parseDmyDateTimeToIso,
   parseDmyToIso,
   parseMyToMonth,
   validateDateRange,
 } from '../../src/shared/dateUtils';
+import {
+  calcSelectedWalletsBalancePrimary,
+  computeSpendingPace,
+} from '../../src/shared/dashboardAnalytics';
 
 describe('evaluateMoneyExpression', () => {
   it('evaluates basic arithmetic expressions with precedence and parentheses', () => {
@@ -80,9 +86,32 @@ describe('date utilities', () => {
       dateFrom: '2026-11-30T00:00',
       dateTo: '2026-12-06T23:59',
     });
+    expect(getPeriodBounds('lastWeek', ref)).toEqual({
+      dateFrom: '2026-11-23T00:00',
+      dateTo: '2026-11-29T23:59',
+    });
+    // Sunday edge case for week & lastWeek
+    const sundayRef = new Date(2026, 11, 6, 10, 0);
+    expect(getPeriodBounds('lastWeek', sundayRef)).toEqual({
+      dateFrom: '2026-11-23T00:00',
+      dateTo: '2026-11-29T23:59',
+    });
     expect(getPeriodBounds('month', ref)).toEqual({
       dateFrom: '2026-12-01T00:00',
       dateTo: '2026-12-31T23:59',
+    });
+    expect(getPeriodBounds('lastMonth', ref)).toEqual({
+      dateFrom: '2026-11-01T00:00',
+      dateTo: '2026-11-30T23:59',
+    });
+    // January & leap-year March edge cases for lastMonth
+    expect(getPeriodBounds('lastMonth', new Date(2026, 0, 15))).toEqual({
+      dateFrom: '2025-12-01T00:00',
+      dateTo: '2025-12-31T23:59',
+    });
+    expect(getPeriodBounds('lastMonth', new Date(2024, 2, 10))).toEqual({
+      dateFrom: '2024-02-01T00:00',
+      dateTo: '2024-02-29T23:59',
     });
     expect(getPeriodBounds('year', ref)).toEqual({
       dateFrom: '2026-01-01T00:00',
@@ -129,6 +158,64 @@ describe('date utilities', () => {
     expect(validateDateRange('2026-12-10', '2026-12-03')).toBe('inverted');
     expect(() => getPeriodBounds('custom', new Date(), '2026-12-10', '2026-12-03')).toThrow();
     expect(() => getPeriodBounds('custom', new Date(), '2026-02-31', '2026-03-01')).toThrow();
+  });
+
+  it('computes budget target month, previous period bounds, wallet filtering balance, and spending pace', () => {
+    const ref = new Date(2026, 11, 10, 10, 0); // 2026-12-10
+    expect(getBudgetTargetMonth('lastMonth', '2026-11-01T00:00', '2026-11-30T23:59', ref)).toBe('2026-11');
+    expect(getBudgetTargetMonth('year', '2026-01-01T00:00', '2026-12-31T23:59', ref)).toBe('2026-12');
+
+    expect(getPreviousPeriodBounds('lastMonth', '2026-11-01T00:00', '2026-11-30T23:59')).toEqual({
+      dateFrom: '2026-10-01T00:00',
+      dateTo: '2026-10-31T23:59',
+    });
+    expect(getPreviousPeriodBounds('week', '2026-11-30T00:00', '2026-12-06T23:59')).toEqual({
+      dateFrom: '2026-11-23T00:00',
+      dateTo: '2026-11-29T23:59',
+    });
+
+    const wallets = [
+      { id: 1, name: 'Cash', type: 'cash', currency: 'VND', exchangeRate: 1, initialBalance: 0, currentBalance: 2000000, isArchived: false, createdAt: '' },
+      { id: 2, name: 'Savings USD', type: 'bank', currency: 'USD', exchangeRate: 25000, initialBalance: 0, currentBalance: 100, isArchived: false, createdAt: '' },
+      { id: 3, name: 'Old', type: 'cash', currency: 'VND', exchangeRate: 1, initialBalance: 0, currentBalance: 500000, isArchived: true, createdAt: '' },
+    ];
+    expect(calcSelectedWalletsBalancePrimary(wallets, [], 'VND')).toBe(4500000);
+    expect(calcSelectedWalletsBalancePrimary(wallets, [2], 'VND')).toBe(2000000);
+    expect(calcSelectedWalletsBalancePrimary(wallets, [1, 2], 'VND')).toBe(0);
+
+    const midMonthPace = computeSpendingPace(
+      10000000,
+      3000000,
+      '2026-12-01T00:00',
+      '2026-12-31T23:59',
+      'VND',
+      ref, // Dec 10 => 10/31 days elapsed
+    );
+    expect(midMonthPace).toEqual({
+      savingsRatePercent: 70,
+      daysElapsed: 10,
+      totalDays: 31,
+      avgDailyExpensePrimary: 300000,
+      projectedExpensePrimary: 9300000,
+      isPeriodCompleted: false,
+    });
+
+    const pastMonthPace = computeSpendingPace(
+      0,
+      2000000,
+      '2026-11-01T00:00',
+      '2026-11-30T23:59',
+      'VND',
+      ref,
+    );
+    expect(pastMonthPace).toEqual({
+      savingsRatePercent: null,
+      daysElapsed: 30,
+      totalDays: 30,
+      avgDailyExpensePrimary: 66667,
+      projectedExpensePrimary: 2000000,
+      isPeriodCompleted: true,
+    });
   });
 });
 

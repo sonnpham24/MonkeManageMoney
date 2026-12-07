@@ -555,4 +555,69 @@ describe('Backend SQLite Integration', () => {
     const createdFromRec = approvePendingRecurring(db, pending[0].id);
     expect(createdFromRec.categoryIds).toEqual([foodCat.id, loveCat.id]);
   });
+
+  it('computes dashboard overall budget for viewed month, period comparison, wallet spend shares, and top expenses', () => {
+    const mainWallet = listWallets(db)[0];
+    const bankWallet = createWallet(db, {
+      name: 'Ví Ngân hàng',
+      type: 'bank',
+      currency: 'VND',
+      exchangeRate: 1,
+      initialBalance: 10000000,
+    });
+    const foodCat = listCategories(db).find((c) => c.kind === 'expense')!;
+    const transportCat = listCategories(db).filter((c) => c.kind === 'expense')[1] ?? foodCat;
+
+    // November baseline expense + overall budget
+    createTransaction(db, {
+      type: 'expense',
+      amount: 200000,
+      walletId: mainWallet.id,
+      categoryIds: [foodCat.id],
+      occurredAt: '2026-11-15T12:00',
+      note: 'Ăn tháng 11',
+    });
+    upsertBudget(db, { month: '2026-11', categoryId: null, limitAmount: 3000000 });
+    upsertBudget(db, { month: '2026-12', categoryId: null, limitAmount: 5000000 });
+
+    // December expenses across two wallets
+    createTransaction(db, {
+      type: 'expense',
+      amount: 450000,
+      walletId: bankWallet.id,
+      categoryIds: [foodCat.id],
+      occurredAt: '2026-12-05T19:00',
+      note: 'Tiệc tối',
+    });
+    createTransaction(db, {
+      type: 'expense',
+      amount: 150000,
+      walletId: mainWallet.id,
+      categoryIds: [transportCat.id],
+      occurredAt: '2026-12-06T08:00',
+      note: 'Xăng xe',
+    });
+
+    const decSummary = getDashboardSummary(db, {
+      preset: 'custom',
+      dateFrom: '2026-12-01',
+      dateTo: '2026-12-31',
+      chartKind: 'expense',
+    });
+    expect(decSummary.overallBudgetMonth).toBe('2026-12');
+    expect(decSummary.overallBudgetPrimary).toBe(5000000);
+    expect(decSummary.topExpenses?.length).toBe(2);
+    expect(decSummary.topExpenses?.[0].note).toBe('Tiệc tối');
+    expect(decSummary.topExpenses?.[0].primaryAmount).toBe(450000);
+    expect(decSummary.expenseByWallet?.find((w) => w.walletId === bankWallet.id)?.percentage).toBe(75);
+    expect(decSummary.expenseByWallet?.find((w) => w.walletId === mainWallet.id)?.percentage).toBe(25);
+
+    // Month-over-month comparison when comparing whole months
+    const novComparisonSummary = getDashboardSummary(db, {
+      preset: 'lastMonth',
+      chartKind: 'expense',
+    });
+    expect(novComparisonSummary.overallBudgetPrimary).toBeDefined();
+    expect(novComparisonSummary.spendingPace?.isPeriodCompleted).toBeDefined();
+  });
 });

@@ -21,6 +21,13 @@ import {
 import { useApp } from '../context/AppContext';
 import { MonkeEmptyState } from '../components/MonkeBrand';
 import { DateInput } from '../components/DateInput';
+import {
+  BudgetVsAvailableCard,
+  CategoryComparisonCard,
+  PresetIncomeExpenseCard,
+  SpendingPaceStrip,
+  TopExpensesAndWalletsCard,
+} from '../components/DashboardAnalyticsCards';
 import { formatMoney } from '../../shared/currency';
 import { formatIsoDateTimeToDmy, toLocalDateStr, validateDateRange } from '../../shared/dateUtils';
 import type { CategoryKind, DashboardSummary, PeriodPreset } from '../../shared/types';
@@ -57,7 +64,15 @@ export function DashboardPage() {
     };
   }, [preset, customFrom, customTo, fromValid, toValid, chartKind, dataVersion]);
 
-  const presets: PeriodPreset[] = ['day', 'week', 'month', 'year', 'custom'];
+  const presets: PeriodPreset[] = [
+    'day',
+    'week',
+    'lastWeek',
+    'month',
+    'lastMonth',
+    'year',
+    'custom',
+  ];
 
   return (
     <div className="space-y-6">
@@ -68,7 +83,7 @@ export function DashboardPage() {
         </h1>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl bg-white dark:bg-[#1C1815] border border-[#EAE2D7] dark:border-[#2A231F] p-1">
+          <div className="inline-flex flex-wrap gap-0.5 rounded-xl bg-white dark:bg-[#1C1815] border border-[#EAE2D7] dark:border-[#2A231F] p-1">
             {presets.map((p) => (
               <button
                 key={p}
@@ -177,6 +192,12 @@ export function DashboardPage() {
           icon={<Scale className="h-5 w-5 text-stone-600 dark:text-stone-300" />}
           accent="bg-stone-100 dark:bg-[#26201C]"
         />
+      </div>
+
+      {/* Preset Summary & Budget/Available Comparison */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <PresetIncomeExpenseCard summary={summary} />
+        <BudgetVsAvailableCard summary={summary} />
       </div>
 
       {/* Charts Grid */}
@@ -304,6 +325,14 @@ export function DashboardPage() {
             <MonkeEmptyState title={dict.common.noData} />
           )}
         </div>
+      </div>
+
+      {/* Spending Pace & Insights */}
+      <SpendingPaceStrip summary={summary} />
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <CategoryComparisonCard summary={summary} />
+        <TopExpensesAndWalletsCard summary={summary} />
       </div>
 
       {/* Bottom Grid: Wallet Balances, Tag Stats, Recent Transactions */}

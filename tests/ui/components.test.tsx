@@ -1125,4 +1125,150 @@ describe('UI Components', () => {
       ),
     );
   });
+
+  it('DashboardPage supports lastWeek/lastMonth presets, wallet filtering for Available Cash, and renders insight cards', async () => {
+    window.localStorage.removeItem('monke_excluded_available_wallet_ids');
+    const summarySpy = vi.fn().mockResolvedValue({
+      dateFrom: '2026-12-01T00:00',
+      dateTo: '2026-12-31T23:59',
+      totalBalancePrimary: 6000000,
+      totalIncomePrimary: 10000000,
+      totalExpensePrimary: 2500000,
+      netPrimary: 7500000,
+      overallBudgetPrimary: 4000000,
+      overallBudgetMonth: '2026-12',
+      spendingPace: {
+        savingsRatePercent: 75,
+        daysElapsed: 7,
+        totalDays: 31,
+        avgDailyExpensePrimary: 357143,
+        projectedExpensePrimary: 11071433,
+        isPeriodCompleted: false,
+      },
+      categoryComparison: [
+        {
+          categoryId: 1,
+          categoryName: 'Ăn uống',
+          color: '#f97316',
+          currentPrimary: 1800000,
+          previousPrimary: 1200000,
+          deltaPrimary: 600000,
+          deltaPercent: 50,
+        },
+      ],
+      expenseByWallet: [
+        {
+          walletId: 1,
+          walletName: 'Ví tiêu dùng',
+          currency: 'VND',
+          totalPrimary: 2500000,
+          percentage: 100,
+        },
+      ],
+      topExpenses: [
+        {
+          id: 99,
+          note: 'Đặt tiệc',
+          categoryName: 'Ăn uống',
+          categoryColor: '#f97316',
+          walletName: 'Ví tiêu dùng',
+          occurredAt: '2026-12-05T19:00',
+          primaryAmount: 1500000,
+        },
+      ],
+      wallets: [
+        {
+          id: 1,
+          name: 'Ví tiêu dùng',
+          type: 'cash',
+          currency: 'VND',
+          exchangeRate: 1,
+          initialBalance: 0,
+          currentBalance: 1000000,
+          isArchived: false,
+          createdAt: '2026-12-01T00:00',
+        },
+        {
+          id: 2,
+          name: 'Ví tiết kiệm',
+          type: 'bank',
+          currency: 'VND',
+          exchangeRate: 1,
+          initialBalance: 0,
+          currentBalance: 5000000,
+          isArchived: false,
+          createdAt: '2026-12-01T00:00',
+        },
+      ],
+      categoryBreakdown: [],
+      trend: [],
+      tagStats: [],
+      recentTransactions: [],
+    });
+
+    window.api = createMockApi({
+      dashboard: { getSummary: summarySpy },
+    });
+
+    const { unmount } = render(
+      <AppProvider>
+        <DashboardPage />
+      </AppProvider>,
+    );
+
+    // Preset buttons include Tuần trước and Tháng trước
+    const lastWeekBtn = await screen.findByRole('button', { name: 'Tuần trước' });
+    const lastMonthBtn = screen.getByRole('button', { name: 'Tháng trước' });
+    fireEvent.click(lastWeekBtn);
+    await waitFor(() =>
+      expect(summarySpy).toHaveBeenCalledWith(expect.objectContaining({ preset: 'lastWeek' })),
+    );
+    fireEvent.click(lastMonthBtn);
+    await waitFor(() =>
+      expect(summarySpy).toHaveBeenCalledWith(expect.objectContaining({ preset: 'lastMonth' })),
+    );
+
+    // Insight sections render cleanly
+    expect(screen.getByText('Tổng Thu vs Chi trong kỳ')).toBeInTheDocument();
+    expect(screen.getByText('Chi tiêu vs Ngân sách tháng vs Số tiền hiện có')).toBeInTheDocument();
+    expect(screen.getByText('Tỉ lệ tiết kiệm & Nhịp độ chi tiêu')).toBeInTheDocument();
+    expect(screen.getByText('Biến động danh mục so với kỳ trước')).toBeInTheDocument();
+    expect(screen.getByText('Khoản chi lớn & Tỷ trọng theo Ví')).toBeInTheDocument();
+    expect(screen.getByText('Đặt tiệc')).toBeInTheDocument();
+    expect(screen.getByText('75%')).toBeInTheDocument();
+
+    // Available balance starts at 6.000.000 ₫ (both wallets)
+    expect(screen.getByTestId('available-balance-value')).toHaveTextContent(/6\.000\.000/);
+
+    // Uncheck "Ví tiết kiệm" -> immediately drops Available balance to 1.000.000 ₫
+    fireEvent.click(screen.getByRole('button', { name: /Chọn ví tính số dư/ }));
+    const savingsCheckbox = screen.getByLabelText(/Ví tiết kiệm/);
+    fireEvent.click(savingsCheckbox);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('available-balance-value')).toHaveTextContent(/1\.000\.000/),
+    );
+
+    // Selection persists after unmount & remount
+    unmount();
+    render(
+      <AppProvider>
+        <DashboardPage />
+      </AppProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('available-balance-value')).toHaveTextContent(/1\.000\.000/),
+    );
+  });
+
+  it('TransactionsPage period filter includes Tuần trước and Tháng trước options', async () => {
+    window.api = createMockApi();
+    render(
+      <AppProvider>
+        <TransactionsPage />
+      </AppProvider>,
+    );
+    expect(await screen.findByRole('option', { name: 'Tuần trước' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Tháng trước' })).toBeInTheDocument();
+  });
 });

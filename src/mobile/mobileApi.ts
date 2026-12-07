@@ -9,9 +9,9 @@ import { normalizeCategoryIdList } from '../shared/categoryUtils';
 import {
   advanceDueDate,
   formatIsoDateTimeToDmy,
-  formatIsoToDm,
-  formatMonthToMy,
+  getBudgetTargetMonth,
   getPeriodBounds,
+  getPreviousPeriodBounds,
   isValidIsoDate,
   isValidIsoDateTime,
   isValidMonthStr,
@@ -20,6 +20,7 @@ import {
   toLocalDateStr,
   toLocalDateTimeStr,
 } from '../shared/dateUtils';
+import { computeDashboardSummary } from '../shared/dashboardAnalytics';
 import {
   deduplicateSyncDataset,
   mergeSyncDatasets,
@@ -38,7 +39,6 @@ import type {
   BudgetAlertLevel,
   BudgetStatus,
   Category,
-  CategoryBreakdownItem,
   CreateCategoryInput,
   CreateRecurringRuleInput,
   CreateTransactionInput,
@@ -59,11 +59,9 @@ import type {
   SyncConfig,
   SyncDataset,
   SyncRunResult,
-  TagStatItem,
   TransactionFilter,
   TransactionType,
   TransactionWithDetails,
-  TrendPoint,
   UpdateCategoryInput,
   UpdateRecurringRuleInput,
   UpdateTransactionInput,
@@ -1183,26 +1181,24 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
     },
     dashboard: {
       getSummary: async (query: DashboardQuery): Promise<DashboardSummary> => {
+        const now = new Date();
         const st = await getState();
         const { dateFrom, dateTo } = getPeriodBounds(
           query.preset,
-          new Date(),
+          now,
           query.dateFrom,
           query.dateTo,
         );
+        const prevBounds = getPreviousPeriodBounds(query.preset, dateFrom, dateTo);
         const chartKind = query.chartKind ?? 'expense';
+        const overallBudgetMonth = getBudgetTargetMonth(query.preset, dateFrom, dateTo, now);
+        const overallBudget = st.dataset.budgets.find(
+          (b) => b.deletedAt == null && b.month === overallBudgetMonth && b.categorySyncId == null,
+        );
+
         const activeWallets = st.dataset.wallets
           .filter((w) => w.deletedAt == null && !w.isArchived)
           .map((w) => toWalletDto(st, w));
-
-        let totalBalancePrimary = 0;
-        for (const w of activeWallets) {
-          totalBalancePrimary = roundMoney(
-            totalBalancePrimary +
-              toPrimaryCurrency(w.currentBalance, w.exchangeRate, st.settings.primaryCurrency),
-            st.settings.primaryCurrency,
-          );
-        }
 
         const periodTxs = queryTransactions(st, {
           dateFrom,
@@ -1210,91 +1206,32 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           sortBy: 'occurredAt',
           sortDir: 'asc',
         });
+        const prevPeriodTxs = queryTransactions(st, {
+          dateFrom: prevBounds.dateFrom,
+          dateTo: prevBounds.dateTo,
+          sortBy: 'occurredAt',
+          sortDir: 'asc',
+        });
+        const recentTransactions = queryTransactions(st, {
+          sortBy: 'occurredAt',
+          sortDir: 'desc',
+          limit: 8,
+        });
 
-        let totalIncomePrimary = 0;
-        let totalExpensePrimary = 0;
-        const catTotals = new Map<string, { categoryId: number | null; categoryName: string; color: string; totalPrimary: number }>();
-        const useMonthly =
-          query.preset === 'year' ||
-          (query.preset === 'custom' && dateFrom.slice(0, 7) !== dateTo.slice(0, 7));
-        const trendMap = new Map<string, { incomePrimary: number; expensePrimary: number }>();
-        const tagMap = new Map<string, TagStatItem>();
-
-        for (const tx of periodTxs) {
-          const p = tx.primaryAmount;
-          const bucket = useMonthly ? tx.occurredAt.slice(0, 7) : tx.occurredAt.slice(0, 10);
-          if (tx.type === 'income') {
-            totalIncomePrimary = roundMoney(totalIncomePrimary + p, st.settings.primaryCurrency);
-            const cur = trendMap.get(bucket) ?? { incomePrimary: 0, expensePrimary: 0 };
-            cur.incomePrimary = roundMoney(cur.incomePrimary + p, st.settings.primaryCurrency);
-            trendMap.set(bucket, cur);
-          } else if (tx.type === 'expense') {
-            totalExpensePrimary = roundMoney(totalExpensePrimary + p, st.settings.primaryCurrency);
-            const cur = trendMap.get(bucket) ?? { incomePrimary: 0, expensePrimary: 0 };
-            cur.expensePrimary = roundMoney(cur.expensePrimary + p, st.settings.primaryCurrency);
-            trendMap.set(bucket, cur);
-          }
-          if (tx.type === chartKind) {
-            const catList =
-              tx.categories.length > 0
-                ? tx.categories
-                : [{ id: tx.categoryId ?? -1, name: tx.categoryName ?? 'Khác', color: tx.categoryColor ?? '#64748b', icon: 'Tag' }];
-            for (const cat of catList) {
-              const key = String(cat.id > 0 ? cat.id : 'none');
-              const ex = catTotals.get(key) ?? {
-                categoryId: cat.id > 0 ? cat.id : null,
-                categoryName: cat.name,
-                color: cat.color,
-                totalPrimary: 0,
-              };
-              ex.totalPrimary = roundMoney(ex.totalPrimary + p, st.settings.primaryCurrency);
-              catTotals.set(key, ex);
-            }
-          }
-          if (tx.type === 'income' || tx.type === 'expense') {
-            for (const tag of tx.tags) {
-              const entry = tagMap.get(tag) ?? { tag, expensePrimary: 0, incomePrimary: 0, count: 0 };
-              if (tx.type === 'expense') {
-                entry.expensePrimary = roundMoney(entry.expensePrimary + p, st.settings.primaryCurrency);
-              } else {
-                entry.incomePrimary = roundMoney(entry.incomePrimary + p, st.settings.primaryCurrency);
-              }
-              entry.count += 1;
-              tagMap.set(tag, entry);
-            }
-          }
-        }
-
-        const denom = chartKind === 'income' ? totalIncomePrimary : totalExpensePrimary;
-        const categoryBreakdown: CategoryBreakdownItem[] = Array.from(catTotals.values())
-          .sort((a, b) => b.totalPrimary - a.totalPrimary)
-          .map((i) => ({
-            ...i,
-            percentage: denom > 0 ? Math.round((i.totalPrimary / denom) * 1000) / 10 : 0,
-          }));
-
-        const trend: TrendPoint[] = Array.from(trendMap.entries())
-          .sort((a, b) => a[0].localeCompare(b[0]))
-          .map(([bucket, vals]) => ({
-            bucket,
-            label: useMonthly ? formatMonthToMy(bucket) : formatIsoToDm(bucket),
-            incomePrimary: vals.incomePrimary,
-            expensePrimary: vals.expensePrimary,
-          }));
-
-        return {
+        return computeDashboardSummary({
+          preset: query.preset,
           dateFrom,
           dateTo,
-          totalBalancePrimary,
-          totalIncomePrimary,
-          totalExpensePrimary,
-          netPrimary: roundMoney(totalIncomePrimary - totalExpensePrimary, st.settings.primaryCurrency),
+          chartKind,
+          primaryCurrency: st.settings.primaryCurrency,
           wallets: activeWallets,
-          categoryBreakdown,
-          trend,
-          tagStats: Array.from(tagMap.values()).sort((a, b) => b.expensePrimary - a.expensePrimary),
-          recentTransactions: queryTransactions(st, { sortBy: 'occurredAt', sortDir: 'desc', limit: 8 }),
-        };
+          periodTxs,
+          prevPeriodTxs,
+          overallBudgetPrimary: overallBudget ? overallBudget.limitAmount : null,
+          overallBudgetMonth,
+          recentTransactions,
+          referenceDate: now,
+        });
       },
     },
     importExport: {

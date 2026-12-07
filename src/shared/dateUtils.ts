@@ -218,16 +218,27 @@ export function getPeriodBounds(
     return { dateFrom: `${todayStr}T00:00`, dateTo: `${todayStr}T23:59` };
   }
 
-  if (preset === 'week') {
+  if (preset === 'week' || preset === 'lastWeek') {
     const dayOfWeek = referenceDate.getDay(); // 0=Sun..6=Sat
     const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
     const monday = new Date(referenceDate);
-    monday.setDate(referenceDate.getDate() + diffToMonday);
+    monday.setDate(referenceDate.getDate() + diffToMonday + (preset === 'lastWeek' ? -7 : 0));
     const sunday = new Date(monday);
     sunday.setDate(monday.getDate() + 6);
     return {
       dateFrom: `${toLocalDateStr(monday)}T00:00`,
       dateTo: `${toLocalDateStr(sunday)}T23:59`,
+    };
+  }
+
+  if (preset === 'lastMonth') {
+    const firstOfPrev = new Date(referenceDate.getFullYear(), referenceDate.getMonth() - 1, 1);
+    const y = firstOfPrev.getFullYear();
+    const m = firstOfPrev.getMonth() + 1;
+    const lastDay = getDaysInMonth(y, m);
+    return {
+      dateFrom: `${y}-${pad2(m)}-01T00:00`,
+      dateTo: `${y}-${pad2(m)}-${pad2(lastDay)}T23:59`,
     };
   }
 
@@ -239,10 +250,66 @@ export function getPeriodBounds(
   // default: 'month'
   const y = referenceDate.getFullYear();
   const m = referenceDate.getMonth() + 1;
-  const lastDay = new Date(y, m, 0).getDate();
+  const lastDay = getDaysInMonth(y, m);
   return {
     dateFrom: `${y}-${pad2(m)}-01T00:00`,
     dateTo: `${y}-${pad2(m)}-${pad2(lastDay)}T23:59`,
+  };
+}
+
+/**
+ * Resolves which calendar month (`YYYY-MM`) overall monthly budget to compare against.
+ */
+export function getBudgetTargetMonth(
+  preset: PeriodPreset,
+  dateFrom: string,
+  dateTo: string,
+  referenceDate: Date = new Date(),
+): string {
+  if (preset === 'year') {
+    return toMonthStr(referenceDate);
+  }
+  return dateTo.slice(0, 7) || dateFrom.slice(0, 7) || toMonthStr(referenceDate);
+}
+
+/**
+ * Computes the immediately preceding comparable date window `[dateFrom, dateTo]`.
+ */
+export function getPreviousPeriodBounds(
+  preset: PeriodPreset,
+  dateFrom: string,
+  dateTo: string,
+): { dateFrom: string; dateTo: string } {
+  const fromDateStr = dateFrom.slice(0, 10);
+  const toDateStr = dateTo.slice(0, 10);
+  const [fy, fm, fd] = fromDateStr.split('-').map(Number);
+  const [ty, tm, td] = toDateStr.split('-').map(Number);
+  const fromDt = new Date(fy, fm - 1, fd);
+  const toDt = new Date(ty, tm - 1, td);
+
+  if (preset === 'month' || preset === 'lastMonth') {
+    const prevFirst = new Date(fy, fm - 2, 1);
+    const py = prevFirst.getFullYear();
+    const pm = prevFirst.getMonth() + 1;
+    return {
+      dateFrom: `${py}-${pad2(pm)}-01T00:00`,
+      dateTo: `${py}-${pad2(pm)}-${pad2(getDaysInMonth(py, pm))}T23:59`,
+    };
+  }
+
+  if (preset === 'year') {
+    const py = fy - 1;
+    return { dateFrom: `${py}-01-01T00:00`, dateTo: `${py}-12-31T23:59` };
+  }
+
+  const spanDays = Math.max(1, Math.round((toDt.getTime() - fromDt.getTime()) / 86400000) + 1);
+  const prevEnd = new Date(fromDt);
+  prevEnd.setDate(prevEnd.getDate() - 1);
+  const prevStart = new Date(prevEnd);
+  prevStart.setDate(prevStart.getDate() - (spanDays - 1));
+  return {
+    dateFrom: `${toLocalDateStr(prevStart)}T00:00`,
+    dateTo: `${toLocalDateStr(prevEnd)}T23:59`,
   };
 }
 

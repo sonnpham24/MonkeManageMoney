@@ -145,7 +145,9 @@ export function TransactionsPage({
             <option value="all">{dict.common.all}</option>
             <option value="day">{dict.periods.day}</option>
             <option value="week">{dict.periods.week}</option>
+            <option value="lastWeek">{dict.periods.lastWeek}</option>
             <option value="month">{dict.periods.month}</option>
+            <option value="lastMonth">{dict.periods.lastMonth}</option>
             <option value="year">{dict.periods.year}</option>
             <option value="custom">{dict.periods.custom}</option>
           </select>

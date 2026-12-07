@@ -3,7 +3,7 @@ export type ThemeMode = 'light' | 'dark';
 export type TransactionType = 'income' | 'expense' | 'transfer';
 export type CategoryKind = 'income' | 'expense';
 export type RecurringFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
-export type PeriodPreset = 'day' | 'week' | 'month' | 'year' | 'custom';
+export type PeriodPreset = 'day' | 'week' | 'lastWeek' | 'month' | 'lastMonth' | 'year' | 'custom';
 export type BudgetAlertLevel = 'ok' | 'warning' | 'exceeded';
 
 export interface Wallet {
@@ -245,6 +245,43 @@ export interface TagStatItem {
   count: number;
 }
 
+export interface CategoryComparisonItem {
+  categoryId: number | null;
+  categoryName: string;
+  color: string;
+  currentPrimary: number;
+  previousPrimary: number;
+  deltaPrimary: number;
+  deltaPercent: number | null;
+}
+
+export interface WalletExpenseShare {
+  walletId: number;
+  walletName: string;
+  currency: string;
+  totalPrimary: number;
+  percentage: number;
+}
+
+export interface TopExpenseItem {
+  id: number;
+  note: string;
+  categoryName: string;
+  categoryColor: string;
+  walletName: string;
+  occurredAt: string;
+  primaryAmount: number;
+}
+
+export interface SpendingPaceMetrics {
+  savingsRatePercent: number | null;
+  daysElapsed: number;
+  totalDays: number;
+  avgDailyExpensePrimary: number;
+  projectedExpensePrimary: number;
+  isPeriodCompleted: boolean;
+}
+
 export interface DashboardSummary {
   dateFrom: string;
   dateTo: string;
@@ -252,6 +289,12 @@ export interface DashboardSummary {
   totalIncomePrimary: number;
   totalExpensePrimary: number;
   netPrimary: number;
+  overallBudgetPrimary?: number | null;
+  overallBudgetMonth?: string;
+  spendingPace?: SpendingPaceMetrics;
+  categoryComparison?: CategoryComparisonItem[];
+  expenseByWallet?: WalletExpenseShare[];
+  topExpenses?: TopExpenseItem[];
   wallets: Wallet[];
   categoryBreakdown: CategoryBreakdownItem[];
   trend: TrendPoint[];
