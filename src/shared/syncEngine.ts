@@ -9,6 +9,7 @@ import type {
   SyncBudgetRecord,
   SyncCategoryRecord,
   SyncDataset,
+  SyncPendingReceiptRecord,
   SyncPendingRecurringRecord,
   SyncRecurringRuleRecord,
   SyncTransactionRecord,
@@ -148,6 +149,7 @@ export function deduplicateSyncDataset(
     removedTransactions: 0,
     removedBudgets: 0,
     removedRecurring: 0,
+    removedReceipts: 0,
   };
 
   // Count active tx references so canonical selection keeps the most referenced record if seed IDs absent
@@ -421,6 +423,42 @@ export function deduplicateSyncDataset(
     }
   }
 
+  // 7. Remap & deduplicate pending receipts by fingerprint
+  const receiptStatusRank: Record<'approved' | 'discarded' | 'pending', number> = {
+    approved: 3,
+    discarded: 2,
+    pending: 1,
+  };
+  const receiptByFp = new Map<string, SyncPendingReceiptRecord>();
+  const deletedReceipts: SyncPendingReceiptRecord[] = [];
+  for (const rawR of input.pendingReceipts ?? []) {
+    const mappedCats = mapCatList(rawR.categorySyncIds ?? []);
+    const r: SyncPendingReceiptRecord = {
+      ...rawR,
+      walletSyncId: rawR.walletSyncId ? mapWallet(rawR.walletSyncId) : null,
+      categorySyncIds: mappedCats,
+    };
+    if (r.deletedAt != null) {
+      deletedReceipts.push(r);
+      continue;
+    }
+    const fpKey = r.fingerprint || `sync:${r.syncId}`;
+    const prev = receiptByFp.get(fpKey);
+    if (!prev) {
+      receiptByFp.set(fpKey, r);
+    } else {
+      const rBetter =
+        receiptStatusRank[r.status] > receiptStatusRank[prev.status] ||
+        (receiptStatusRank[r.status] === receiptStatusRank[prev.status] && r.updatedAt > prev.updatedAt);
+      const winner = rBetter ? r : prev;
+      const loser = rBetter ? prev : r;
+      const stamp = maxIso(referenceIso, winner.updatedAt);
+      deletedReceipts.push({ ...loser, deletedAt: stamp, updatedAt: stamp });
+      receiptByFp.set(fpKey, winner);
+      removed.removedReceipts = (removed.removedReceipts ?? 0) + 1;
+    }
+  }
+
   const allTransactions = [...activeTxs, ...deletedTxs];
   const allWallets = recomputeWalletBalances(
     [...activeWallets, ...deletedWallets],
@@ -433,6 +471,7 @@ export function deduplicateSyncDataset(
       wallets: allWallets,
       recurringRules: dedupedRules,
       pendingRecurring: [...pendingByKey.values(), ...deletedPending],
+      pendingReceipts: [...receiptByFp.values(), ...deletedReceipts],
       budgets: budgetDedup.budgets,
       transactions: allTransactions,
       settings: input.settings,
@@ -449,6 +488,7 @@ export function mergeSyncDatasets(
   const walletRes = mergeEntityList(local.wallets, incoming.wallets);
   const ruleRes = mergeEntityList(local.recurringRules, incoming.recurringRules);
   const pendingRes = mergeEntityList(local.pendingRecurring, incoming.pendingRecurring);
+  const receiptRes = mergeEntityList(local.pendingReceipts ?? [], incoming.pendingReceipts ?? []);
   const budgetRes = mergeEntityList(local.budgets, incoming.budgets);
   const txRes = mergeEntityList(local.transactions, incoming.transactions);
 
@@ -457,6 +497,7 @@ export function mergeSyncDatasets(
     wallets: walletRes.merged,
     recurringRules: ruleRes.merged,
     pendingRecurring: pendingRes.merged,
+    pendingReceipts: receiptRes.merged,
     budgets: budgetRes.merged,
     transactions: txRes.merged,
     settings: local.settings ?? incoming.settings,
@@ -473,6 +514,8 @@ export function mergeSyncDatasets(
     ruleRes.updated +
     pendingRes.added +
     pendingRes.updated +
+    receiptRes.added +
+    receiptRes.updated +
     budgetRes.added +
     budgetRes.updated +
     txRes.added +
@@ -481,6 +524,7 @@ export function mergeSyncDatasets(
     removed.removedWallets +
     removed.removedBudgets +
     removed.removedRecurring +
+    (removed.removedReceipts ?? 0) +
     removed.removedTransactions;
 
   return { merged, appliedCount };

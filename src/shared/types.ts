@@ -307,6 +307,56 @@ export interface AppSettings {
   primaryCurrency: string;
   theme: ThemeMode;
   pinEnabled: boolean;
+  defaultReceiptWalletId?: number | null;
+}
+
+export type PendingReceiptStatus = 'pending' | 'approved' | 'discarded';
+export type PendingReceiptSource = 'android_share' | 'image_upload';
+
+export interface PendingReceipt {
+  id: number;
+  status: PendingReceiptStatus;
+  source: PendingReceiptSource;
+  type: Exclude<TransactionType, 'transfer'>;
+  amount: number;
+  walletId: number | null;
+  walletName: string | null;
+  categoryIds: number[];
+  categoryNames: string[];
+  occurredAt: string;
+  note: string;
+  tags: string[];
+  referenceCode: string;
+  fingerprint: string;
+  rawText: string;
+  createdAt: string;
+}
+
+export interface CreatePendingReceiptInput {
+  rawText: string;
+  source?: PendingReceiptSource;
+  type?: Exclude<TransactionType, 'transfer'>;
+  amount?: number;
+  walletId?: number | null;
+  categoryIds?: number[];
+  occurredAt?: string;
+  note?: string;
+  tags?: string[];
+  referenceCode?: string;
+  fingerprint?: string;
+}
+
+export interface ReceiptOcrResult {
+  rawText: string;
+  parsed: {
+    type: Exclude<TransactionType, 'transfer'>;
+    amount: number;
+    occurredAt: string;
+    note: string;
+    referenceCode: string;
+    fingerprint: string;
+    bankHint: string;
+  };
 }
 
 export interface SuggestionResult {
@@ -457,6 +507,22 @@ export interface SyncPendingRecurringRecord extends SyncBaseRecord {
   };
 }
 
+export interface SyncPendingReceiptRecord extends SyncBaseRecord {
+  status: PendingReceiptStatus;
+  source: PendingReceiptSource;
+  type: Exclude<TransactionType, 'transfer'>;
+  amount: number;
+  walletSyncId: string | null;
+  categorySyncIds: string[];
+  occurredAt: string;
+  note: string;
+  tags: string[];
+  referenceCode: string;
+  fingerprint: string;
+  rawText: string;
+  createdAt: string;
+}
+
 export interface SyncDataset {
   wallets: SyncWalletRecord[];
   categories: SyncCategoryRecord[];
@@ -464,6 +530,7 @@ export interface SyncDataset {
   budgets: SyncBudgetRecord[];
   recurringRules: SyncRecurringRuleRecord[];
   pendingRecurring: SyncPendingRecurringRecord[];
+  pendingReceipts?: SyncPendingReceiptRecord[];
   settings?: Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme'>;
 }
 
@@ -475,6 +542,7 @@ export interface DeduplicateResult {
   removedTransactions: number;
   removedBudgets: number;
   removedRecurring: number;
+  removedReceipts?: number;
 }
 
 export interface LanServerStatus {
@@ -504,7 +572,9 @@ export interface SyncRunResult {
 export interface MonkeApi {
   settings: {
     get: () => Promise<AppSettings>;
-    update: (patch: Partial<Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme'>>) => Promise<AppSettings>;
+    update: (
+      patch: Partial<Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme' | 'defaultReceiptWalletId'>>,
+    ) => Promise<AppSettings>;
   };
   pin: {
     isLocked: () => Promise<boolean>;
@@ -551,6 +621,13 @@ export interface MonkeApi {
     listPending: () => Promise<PendingRecurring[]>;
     approvePending: (id: number) => Promise<TransactionWithDetails>;
     skipPending: (id: number) => Promise<void>;
+  };
+  receipts: {
+    listPending: () => Promise<PendingReceipt[]>;
+    ocrImageDataUrl: (dataUrl: string) => Promise<ReceiptOcrResult>;
+    createFromOcr: (input: CreatePendingReceiptInput) => Promise<{ receipt: PendingReceipt; deduplicated: boolean }>;
+    approve: (id: number, txInput: CreateTransactionInput) => Promise<TransactionWithDetails>;
+    discard: (id: number) => Promise<void>;
   };
   dashboard: {
     getSummary: (query: DashboardQuery) => Promise<DashboardSummary>;

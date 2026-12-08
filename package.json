@@ -30,6 +30,11 @@
       "build/icon.png",
       "build/icon.ico"
     ],
+    "asarUnpack": [
+      "node_modules/tesseract.js/**/*",
+      "node_modules/tesseract.js-core/**/*",
+      "node_modules/@tesseract.js-data/**/*"
+    ],
     "publish": [
       {
         "provider": "github",
@@ -70,6 +75,8 @@
   "dependencies": {
     "@capacitor/android": "^9.0.0",
     "@capacitor/core": "^9.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/vie": "^1.0.0",
     "electron-updater": "^6.8.11",
     "html5-qrcode": "^2.3.8",
     "lucide-react": "^0.511.0",
@@ -77,6 +84,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "recharts": "^2.15.3",
+    "tesseract.js": "^7.0.0",
     "xlsx": "^0.18.5",
     "zod": "^3.25.32"
   },

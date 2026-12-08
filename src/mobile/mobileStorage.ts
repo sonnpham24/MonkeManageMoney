@@ -88,6 +88,7 @@ export function createInitialMobileState(): MobileStoreState {
       primaryCurrency: 'VND',
       theme: 'light',
       pinEnabled: false,
+      defaultReceiptWalletId: null,
     },
     pinStore: {},
     syncConfig: {
@@ -102,6 +103,7 @@ export function createInitialMobileState(): MobileStoreState {
       budgets: [],
       recurringRules: [],
       pendingRecurring: [],
+      pendingReceipts: [],
       settings: {
         language: 'vi',
         primaryCurrency: 'VND',
@@ -121,6 +123,7 @@ export function ensureNumericId(state: MobileStoreState, syncId: string): number
 }
 
 export function syncIdsAfterMerge(state: MobileStoreState): void {
+  state.dataset.pendingReceipts = state.dataset.pendingReceipts ?? [];
   const all = [
     ...state.dataset.categories,
     ...state.dataset.wallets,
@@ -128,6 +131,7 @@ export function syncIdsAfterMerge(state: MobileStoreState): void {
     ...state.dataset.budgets,
     ...state.dataset.recurringRules,
     ...state.dataset.pendingRecurring,
+    ...state.dataset.pendingReceipts,
   ];
   for (const item of all) {
     ensureNumericId(state, item.syncId);

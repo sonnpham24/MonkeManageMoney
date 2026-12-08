@@ -24,6 +24,7 @@ export function TransactionModal() {
 
   const activeWallets = useMemo(() => wallets.filter((w) => !w.isArchived), [wallets]);
   const editing = txModalState.editing;
+  const receiptDraft = txModalState.receiptDraft ?? null;
   const isDuplicate = Boolean(txModalState.duplicateMode);
   const isEditingExisting = Boolean(editing && !isDuplicate);
 
@@ -136,6 +137,35 @@ export function TransactionModal() {
       setTimeout(() => {
         readyForAutoSaveRef.current = true;
       }, 0);
+    } else if (receiptDraft) {
+      const initDate = receiptDraft.occurredAt.slice(0, 10);
+      const initTime = receiptDraft.occurredAt.slice(11, 16) || '09:00';
+      const defaultWallet =
+        receiptDraft.walletId ?? settings.defaultReceiptWalletId ?? activeWallets[0]?.id ?? 0;
+      const validCats = categories.filter(
+        (c) => !c.isArchived && c.kind === receiptDraft.type,
+      );
+      const preselectedCats = receiptDraft.categoryIds.filter((cid) =>
+        validCats.some((c) => c.id === cid),
+      );
+      setType(receiptDraft.type);
+      setAmount(receiptDraft.amount > 0 ? receiptDraft.amount : null);
+      setWalletId(defaultWallet);
+      setDestWalletId(activeWallets.find((w) => w.id !== defaultWallet)?.id ?? 0);
+      setDestAmount(null);
+      setDestAmountEdited(false);
+      setCategoryIds(
+        preselectedCats.length > 0
+          ? preselectedCats
+          : validCats[0]?.id
+            ? [validCats[0].id]
+            : [],
+      );
+      setDateStr(isValidIsoDate(initDate) ? initDate : toLocalDateStr(new Date()));
+      setDateValid(true);
+      setTimeStr(isValidTimeStr(initTime) ? initTime : '09:00');
+      setNote(receiptDraft.note);
+      setTagsText(receiptDraft.tags.join(', '));
     } else {
       const now = new Date();
       setType('expense');
@@ -156,7 +186,7 @@ export function TransactionModal() {
       setNote('');
       setTagsText('');
     }
-  }, [txModalState.open, editing, isDuplicate, activeWallets, categories]);
+  }, [txModalState.open, editing, receiptDraft, isDuplicate, activeWallets, categories, settings.defaultReceiptWalletId]);
 
   useEffect(() => {
     if (type === 'transfer') return;
@@ -337,10 +367,17 @@ export function TransactionModal() {
 
     setSubmitting(true);
     try {
-      await window.api.transactions.create(payload);
-      bumpDataVersion();
-      notify(dict.common.add);
-      closeTxModal();
+      if (receiptDraft) {
+        await window.api.receipts.approve(receiptDraft.id, payload);
+        bumpDataVersion();
+        notify(dict.receipts.approvedToast);
+        closeTxModal();
+      } else {
+        await window.api.transactions.create(payload);
+        bumpDataVersion();
+        notify(dict.common.add);
+        closeTxModal();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save');
     } finally {

@@ -53,6 +53,13 @@ const api: MonkeApi = {
     approvePending: (id) => ipcRenderer.invoke('recurring:approvePending', id),
     skipPending: (id) => ipcRenderer.invoke('recurring:skipPending', id),
   },
+  receipts: {
+    listPending: () => ipcRenderer.invoke('receipts:listPending'),
+    ocrImageDataUrl: (dataUrl) => ipcRenderer.invoke('receipts:ocrImageDataUrl', dataUrl),
+    createFromOcr: (input) => ipcRenderer.invoke('receipts:createFromOcr', input),
+    approve: (id, txInput) => ipcRenderer.invoke('receipts:approve', id, txInput),
+    discard: (id) => ipcRenderer.invoke('receipts:discard', id),
+  },
   dashboard: {
     getSummary: (query) => ipcRenderer.invoke('dashboard:getSummary', query),
   },

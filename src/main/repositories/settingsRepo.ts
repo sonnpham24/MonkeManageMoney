@@ -24,18 +24,23 @@ export function getSettings(db: Db): AppSettings {
   const primaryCurrency = (getRawSetting(db, 'primary_currency') || 'VND').toUpperCase();
   const theme = (getRawSetting(db, 'theme') || 'light') as ThemeMode;
   const pinEnabled = getRawSetting(db, 'pin_enabled') === 'true';
+  const rawWalletId = getRawSetting(db, 'default_receipt_wallet_id');
+  const parsedWalletId = rawWalletId ? Number(rawWalletId) : null;
+  const defaultReceiptWalletId =
+    parsedWalletId && Number.isInteger(parsedWalletId) && parsedWalletId > 0 ? parsedWalletId : null;
 
   return {
     language: lang === 'en' ? 'en' : 'vi',
     primaryCurrency,
     theme: theme === 'dark' ? 'dark' : 'light',
     pinEnabled,
+    defaultReceiptWalletId,
   };
 }
 
 export function updateSettings(
   db: Db,
-  patch: Partial<Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme'>>,
+  patch: Partial<Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme' | 'defaultReceiptWalletId'>>,
 ): AppSettings {
   if (patch.language) {
     setRawSetting(db, 'language', patch.language === 'en' ? 'en' : 'vi');
@@ -45,6 +50,13 @@ export function updateSettings(
   }
   if (patch.theme) {
     setRawSetting(db, 'theme', patch.theme === 'dark' ? 'dark' : 'light');
+  }
+  if (patch.defaultReceiptWalletId !== undefined) {
+    if (patch.defaultReceiptWalletId && Number.isInteger(patch.defaultReceiptWalletId)) {
+      setRawSetting(db, 'default_receipt_wallet_id', String(patch.defaultReceiptWalletId));
+    } else {
+      deleteRawSetting(db, 'default_receipt_wallet_id');
+    }
   }
   return getSettings(db);
 }

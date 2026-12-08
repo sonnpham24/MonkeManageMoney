@@ -38,6 +38,13 @@ import {
   syncDueRecurring,
   updateRecurringRule,
 } from '../services/recurringService';
+import {
+  approvePendingReceipt,
+  createPendingReceipt,
+  discardPendingReceipt,
+  listPendingReceipts,
+} from '../services/receiptService';
+import { recognizeReceiptImageDataUrl } from '../services/ocrService';
 import { getDashboardSummary } from '../services/dashboardService';
 import {
   disablePin,
@@ -70,6 +77,7 @@ import { getRawSetting, setRawSetting } from '../repositories/settingsRepo';
 import type {
   CategoryKind,
   CreateCategoryInput,
+  CreatePendingReceiptInput,
   CreateRecurringRuleInput,
   CreateTransactionInput,
   CreateWalletInput,
@@ -252,6 +260,28 @@ export function registerIpcHandlers(
   ipcMain.handle('recurring:skipPending', (_e, id: number) => {
     assertUnlocked();
     skipPendingRecurring(db, Number(id));
+  });
+
+  // Receipts OCR & Pending Queue
+  ipcMain.handle('receipts:listPending', () => {
+    assertUnlocked();
+    return listPendingReceipts(db);
+  });
+  ipcMain.handle('receipts:ocrImageDataUrl', async (_e, dataUrl: string) => {
+    assertUnlocked();
+    return recognizeReceiptImageDataUrl(String(dataUrl ?? ''));
+  });
+  ipcMain.handle('receipts:createFromOcr', (_e, input: CreatePendingReceiptInput) => {
+    assertUnlocked();
+    return createPendingReceipt(db, input);
+  });
+  ipcMain.handle('receipts:approve', (_e, id: number, txInput: CreateTransactionInput) => {
+    assertUnlocked();
+    return approvePendingReceipt(db, Number(id), txInput);
+  });
+  ipcMain.handle('receipts:discard', (_e, id: number) => {
+    assertUnlocked();
+    discardPendingReceipt(db, Number(id));
   });
 
   // Dashboard

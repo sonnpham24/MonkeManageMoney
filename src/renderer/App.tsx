@@ -11,6 +11,7 @@ import { WalletsPage } from './pages/WalletsPage';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { BudgetsPage } from './pages/BudgetsPage';
 import { RecurringPage } from './pages/RecurringPage';
+import { ReceiptQueuePage } from './pages/ReceiptQueuePage';
 import { ImportExportPage } from './pages/ImportExportPage';
 import { PhoneSyncPage } from './pages/PhoneSyncPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -72,6 +73,7 @@ function AppShell() {
           {activePage === 'categories' && <CategoriesPage />}
           {activePage === 'budgets' && <BudgetsPage />}
           {activePage === 'recurring' && <RecurringPage />}
+          {activePage === 'receipts' && <ReceiptQueuePage />}
           {activePage === 'importExport' && <ImportExportPage />}
           {activePage === 'phoneSync' && <PhoneSyncPage />}
           {activePage === 'settings' && <SettingsPage />}

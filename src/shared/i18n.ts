@@ -9,6 +9,7 @@ export interface I18nDict {
     categories: string;
     budgets: string;
     recurring: string;
+    receipts: string;
     importExport: string;
     settings: string;
     phoneSync: string;
@@ -92,6 +93,7 @@ export interface I18nDict {
     tagStats: string;
     recentTransactions: string;
     pendingRecurringBanner: string;
+    pendingReceiptBanner: string;
     reviewNow: string;
     expenseView: string;
     incomeView: string;
@@ -281,6 +283,29 @@ export interface I18nDict {
     dedupBtn: string;
     dedupDone: string;
   };
+  receipts: {
+    title: string;
+    subtitle: string;
+    uploadBtn: string;
+    pasteHint: string;
+    scanning: string;
+    scanFailed: string;
+    addedCount: string;
+    duplicateSkipped: string;
+    defaultWalletLabel: string;
+    noneWalletOption: string;
+    emptyTitle: string;
+    emptyHint: string;
+    approveBtn: string;
+    discardBtn: string;
+    missingAmount: string;
+    sourceShare: string;
+    sourceUpload: string;
+    rawOcrToggle: string;
+    refCodeLabel: string;
+    approvedToast: string;
+    discardedToast: string;
+  };
   pinLock: {
     title: string;
     subtitle: string;
@@ -307,6 +332,7 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       categories: 'Danh mục',
       budgets: 'Ngân sách',
       recurring: 'Định kỳ',
+      receipts: 'Biên lai chờ',
       importExport: 'Xuất / Nhập',
       settings: 'Cài đặt',
       phoneSync: 'Đồng bộ ĐT',
@@ -390,6 +416,7 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       tagStats: 'Thống kê theo Nhãn (Tag)',
       recentTransactions: 'Giao dịch gần đây',
       pendingRecurringBanner: 'Có giao dịch định kỳ đến hạn chờ bạn xác nhận',
+      pendingReceiptBanner: 'Có biên lai ngân hàng đang chờ bạn kiểm tra & xác nhận',
       reviewNow: 'Kiểm tra ngay',
       expenseView: 'Chi tiêu',
       incomeView: 'Thu nhập',
@@ -579,6 +606,29 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       dedupBtn: 'Dọn dữ liệu trùng',
       dedupDone: 'Đã dọn dữ liệu trùng',
     },
+    receipts: {
+      title: 'Hàng đợi biên lai ngân hàng',
+      subtitle: 'Chia sẻ ảnh biên lai từ Techcombank trên điện thoại hoặc chọn/dán ảnh (Ctrl+V) để OCR và duyệt trước khi ghi sổ.',
+      uploadBtn: 'Chọn ảnh biên lai',
+      pasteHint: 'Hỗ trợ kéo thả hoặc nhấn Ctrl+V để dán ảnh chụp màn hình',
+      scanning: 'Đang đọc ảnh biên lai...',
+      scanFailed: 'Không thể đọc ảnh biên lai này',
+      addedCount: 'Đã thêm {count} biên lai vào hàng đợi chờ xác nhận',
+      duplicateSkipped: 'Biên lai này đã tồn tại trong hàng đợi',
+      defaultWalletLabel: 'Ví mặc định cho biên lai',
+      noneWalletOption: 'Chưa gán mặc định (chọn khi duyệt)',
+      emptyTitle: 'Chưa có biên lai nào chờ xác nhận',
+      emptyHint: 'Chia sẻ ảnh chuyển khoản từ Techcombank vào app hoặc tải ảnh biên lai lên đây.',
+      approveBtn: 'Sửa & Xác nhận',
+      discardBtn: 'Bỏ qua',
+      missingAmount: 'Cần nhập số tiền',
+      sourceShare: 'Chia sẻ từ ĐT',
+      sourceUpload: 'Ảnh tải lên',
+      rawOcrToggle: 'Nội dung OCR gốc',
+      refCodeLabel: 'Mã GD',
+      approvedToast: 'Đã xác nhận và lưu giao dịch từ biên lai',
+      discardedToast: 'Đã bỏ qua biên lai',
+    },
     pinLock: {
       title: 'Ứng dụng đang được khóa',
       subtitle: 'Nhập mã PIN cá nhân để tiếp tục',
@@ -603,6 +653,7 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       categories: 'Categories',
       budgets: 'Budgets',
       recurring: 'Recurring',
+      receipts: 'Receipt Inbox',
       importExport: 'Import / Export',
       settings: 'Settings',
       phoneSync: 'Phone Sync',
@@ -686,6 +737,7 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       tagStats: 'Tag Statistics',
       recentTransactions: 'Recent Transactions',
       pendingRecurringBanner: 'Pending recurring transactions are waiting for your approval',
+      pendingReceiptBanner: 'Pending bank receipts are waiting for your review & confirmation',
       reviewNow: 'Review now',
       expenseView: 'Expense',
       incomeView: 'Income',
@@ -874,6 +926,29 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       overwritePhoneOption: 'Overwrite Phone with PC data',
       dedupBtn: 'Clean Duplicates',
       dedupDone: 'Duplicates cleaned',
+    },
+    receipts: {
+      title: 'Bank Receipt Review Queue',
+      subtitle: 'Share Techcombank receipts from your phone or upload/paste (Ctrl+V) screenshots for offline OCR before booking.',
+      uploadBtn: 'Upload receipt image',
+      pasteHint: 'Drag & drop or press Ctrl+V to paste a receipt screenshot',
+      scanning: 'Scanning receipt image...',
+      scanFailed: 'Could not read text from this receipt image',
+      addedCount: 'Added {count} receipt(s) to pending queue',
+      duplicateSkipped: 'This receipt is already in the queue',
+      defaultWalletLabel: 'Default wallet for receipts',
+      noneWalletOption: 'Unassigned (pick during review)',
+      emptyTitle: 'No pending receipts to review',
+      emptyHint: 'Share a transfer receipt image from Techcombank Mobile or upload one here.',
+      approveBtn: 'Edit & Confirm',
+      discardBtn: 'Discard',
+      missingAmount: 'Amount needed',
+      sourceShare: 'Phone Share',
+      sourceUpload: 'Image Upload',
+      rawOcrToggle: 'Raw OCR text',
+      refCodeLabel: 'Ref',
+      approvedToast: 'Confirmed and saved transaction from receipt',
+      discardedToast: 'Receipt discarded',
     },
     pinLock: {
       title: 'Application Locked',

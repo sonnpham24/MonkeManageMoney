@@ -9,11 +9,14 @@ import {
 import type {
   CategoryKind,
   DeduplicateResult,
+  PendingReceiptSource,
+  PendingReceiptStatus,
   RecurringFrequency,
   SyncBudgetRecord,
   SyncCategoryRecord,
   SyncDataset,
   SyncMode,
+  SyncPendingReceiptRecord,
   SyncPendingRecurringRecord,
   SyncRecurringRuleRecord,
   SyncTransactionRecord,
@@ -114,6 +117,28 @@ export function exportSyncDataset(db: Db): SyncDataset {
       due_date: string;
       status: 'pending' | 'approved' | 'skipped';
       snapshot_json: string;
+      sync_id: string;
+      updated_at: string;
+      deleted_at: string | null;
+    }>;
+
+  const receiptRows = db
+    .prepare('SELECT * FROM pending_receipts ORDER BY id ASC')
+    .all() as Array<{
+      id: number;
+      status: PendingReceiptStatus;
+      source: PendingReceiptSource;
+      type: 'income' | 'expense';
+      amount: number;
+      wallet_id: number | null;
+      category_ids_json: string;
+      occurred_at: string;
+      note: string;
+      tags_json: string;
+      reference_code: string;
+      fingerprint: string;
+      raw_text: string;
+      created_at: string;
       sync_id: string;
       updated_at: string;
       deleted_at: string | null;
@@ -252,6 +277,38 @@ export function exportSyncDataset(db: Db): SyncDataset {
       };
     });
 
+  const pendingReceipts: SyncPendingReceiptRecord[] = receiptRows.map((r) => {
+    let tags: string[] = [];
+    try {
+      const parsed = JSON.parse(r.tags_json);
+      if (Array.isArray(parsed)) tags = parsed;
+    } catch {
+      tags = [];
+    }
+    const categorySyncIds = parseCategoryIdsJson(r.category_ids_json, null)
+      .map((cid) => catIdToSync.get(cid))
+      .filter((s): s is string => Boolean(s));
+
+    return {
+      syncId: r.sync_id,
+      updatedAt: r.updated_at,
+      deletedAt: r.deleted_at,
+      status: r.status,
+      source: r.source,
+      type: r.type,
+      amount: r.amount,
+      walletSyncId: r.wallet_id != null ? (walletIdToSync.get(r.wallet_id) ?? null) : null,
+      categorySyncIds,
+      occurredAt: r.occurred_at,
+      note: r.note,
+      tags,
+      referenceCode: r.reference_code,
+      fingerprint: r.fingerprint,
+      rawText: r.raw_text,
+      createdAt: r.created_at,
+    };
+  });
+
   return {
     wallets,
     categories,
@@ -259,6 +316,7 @@ export function exportSyncDataset(db: Db): SyncDataset {
     budgets,
     recurringRules,
     pendingRecurring,
+    pendingReceipts,
     settings: {
       language: settings.language,
       primaryCurrency: settings.primaryCurrency,
@@ -270,6 +328,7 @@ export function exportSyncDataset(db: Db): SyncDataset {
 function persistDatasetToDb(db: Db, merged: SyncDataset, replaceAll = false): void {
   if (replaceAll) {
     db.exec(`
+      DELETE FROM pending_receipts;
       DELETE FROM pending_recurring;
       DELETE FROM recurring_rules;
       DELETE FROM budgets;
@@ -551,6 +610,51 @@ function persistDatasetToDb(db: Db, merged: SyncDataset, replaceAll = false): vo
     );
   }
 
+  const upsertReceipt = db.prepare(`
+    INSERT INTO pending_receipts
+      (status, source, type, amount, wallet_id, category_ids_json, occurred_at, note, tags_json, reference_code, fingerprint, raw_text, created_at, sync_id, updated_at, deleted_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(sync_id) DO UPDATE SET
+      status = excluded.status,
+      source = excluded.source,
+      type = excluded.type,
+      amount = excluded.amount,
+      wallet_id = excluded.wallet_id,
+      category_ids_json = excluded.category_ids_json,
+      occurred_at = excluded.occurred_at,
+      note = excluded.note,
+      tags_json = excluded.tags_json,
+      reference_code = excluded.reference_code,
+      fingerprint = excluded.fingerprint,
+      raw_text = excluded.raw_text,
+      updated_at = excluded.updated_at,
+      deleted_at = excluded.deleted_at
+  `);
+  for (const r of merged.pendingReceipts ?? []) {
+    const resolvedWalletId = r.walletSyncId ? (walletSyncToId.get(r.walletSyncId) ?? null) : null;
+    const resolvedCatIds = (r.categorySyncIds ?? [])
+      .map((s) => catSyncToId.get(s))
+      .filter((id): id is number => id != null);
+    upsertReceipt.run(
+      r.status,
+      r.source,
+      r.type,
+      r.amount,
+      resolvedWalletId,
+      JSON.stringify(resolvedCatIds),
+      r.occurredAt,
+      r.note,
+      JSON.stringify(r.tags ?? []),
+      r.referenceCode,
+      r.fingerprint,
+      r.rawText,
+      r.createdAt,
+      r.syncId,
+      r.updatedAt,
+      r.deletedAt,
+    );
+  }
+
   if (merged.settings?.primaryCurrency) {
     updateSettings(db, { primaryCurrency: merged.settings.primaryCurrency });
   }
@@ -565,7 +669,8 @@ export function deduplicateLocalDatabase(db: Db): DeduplicateResult {
       removed.removedWallets +
       removed.removedTransactions +
       removed.removedBudgets +
-      removed.removedRecurring;
+      removed.removedRecurring +
+      (removed.removedReceipts ?? 0);
     if (totalRemoved > 0) {
       persistDatasetToDb(db, dataset, false);
     }

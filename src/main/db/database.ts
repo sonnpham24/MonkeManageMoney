@@ -157,6 +157,26 @@ export function runMigrations(db: Db): void {
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_rule_due
       ON pending_recurring(rule_id, due_date);
+
+    CREATE TABLE IF NOT EXISTS pending_receipts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'discarded')) DEFAULT 'pending',
+      source TEXT NOT NULL CHECK(source IN ('android_share', 'image_upload')) DEFAULT 'image_upload',
+      type TEXT NOT NULL CHECK(type IN ('income', 'expense')) DEFAULT 'expense',
+      amount REAL NOT NULL DEFAULT 0,
+      wallet_id INTEGER REFERENCES wallets(id) ON DELETE SET NULL,
+      category_ids_json TEXT NOT NULL DEFAULT '[]',
+      occurred_at TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      reference_code TEXT NOT NULL DEFAULT '',
+      fingerprint TEXT NOT NULL DEFAULT '',
+      raw_text TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_pending_receipts_fp
+      ON pending_receipts(fingerprint);
   `);
 
   // Reversible/idempotent sync metadata migration (preserves 100% existing local rows)
@@ -167,6 +187,7 @@ export function runMigrations(db: Db): void {
     'budgets',
     'recurring_rules',
     'pending_recurring',
+    'pending_receipts',
   ] as const;
 
   for (const tbl of syncTables) {

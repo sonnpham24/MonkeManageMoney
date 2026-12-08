@@ -6,6 +6,7 @@ import {
   toPrimaryCurrency,
 } from '../shared/currency';
 import { normalizeCategoryIdList } from '../shared/categoryUtils';
+import { parseBankReceiptText } from '../shared/receiptParser';
 import {
   advanceDueDate,
   formatIsoDateTimeToDmy,
@@ -34,12 +35,15 @@ import {
   saveMobileState,
   type MobileStoreState,
 } from './mobileStorage';
+import { ocrNativeImageDataUrl } from './receiptShareBridge';
 import type {
   Budget,
   BudgetAlertLevel,
   BudgetStatus,
   Category,
+  CategoryKind,
   CreateCategoryInput,
+  CreatePendingReceiptInput,
   CreateRecurringRuleInput,
   CreateTransactionInput,
   CreateWalletInput,
@@ -52,12 +56,14 @@ import type {
   LanServerStatus,
   MonkeApi,
   ParsedSpreadsheet,
+  PendingReceipt,
   PendingRecurring,
   PinEnableResult,
   RecurringRule,
   SuggestionResult,
   SyncConfig,
   SyncDataset,
+  SyncPendingReceiptRecord,
   SyncRunResult,
   TransactionFilter,
   TransactionType,
@@ -229,6 +235,107 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
     }
     if (out.length === 0) throw new Error('Category is required');
     return out;
+  }
+
+  function computeMobileSuggestion(
+    st: MobileStoreState,
+    note: string,
+    type: CategoryKind,
+  ): SuggestionResult {
+    const words = note.trim().toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+    const matches = st.dataset.transactions.filter(
+      (t) => t.deletedAt == null && t.type === type && getEntityCatSyncIds(t).length > 0,
+    );
+    for (let i = matches.length - 1; i >= 0; i--) {
+      const row = matches[i];
+      if (words.length === 0 || words.some((w) => row.note.toLowerCase().includes(w))) {
+        const catIds = getEntityCatSyncIds(row)
+          .map((s) =>
+            st.dataset.categories.find(
+              (c) => c.syncId === s && c.deletedAt == null && !c.isArchived,
+            ),
+          )
+          .filter((c): c is NonNullable<typeof c> => Boolean(c))
+          .map((c) => ensureNumericId(st, c.syncId));
+        if (catIds.length > 0) {
+          return { categoryId: catIds[0], categoryIds: catIds, tags: row.tags.slice(0, 3) };
+        }
+      }
+    }
+    return { categoryId: null, categoryIds: [], tags: [] };
+  }
+
+  function insertMobileTransaction(st: MobileStoreState, input: CreateTransactionInput) {
+    const w = findById(st, st.dataset.wallets, input.walletId);
+    if (!w) throw new Error('Source wallet not found');
+    const dest = input.destinationWalletId
+      ? findById(st, st.dataset.wallets, input.destinationWalletId)
+      : undefined;
+    const catSyncs = resolveInputCatSyncs(st, input.type, input.categoryIds, input.categoryId);
+    const nowIso = new Date().toISOString();
+    const amount = roundMoney(Number(input.amount), w.currency);
+    const destAmt =
+      input.type === 'transfer' && dest
+        ? roundMoney(
+            input.destinationAmount ??
+              suggestTransferDestinationAmount(amount, w.exchangeRate, dest.exchangeRate, dest.currency),
+            dest.currency,
+          )
+        : null;
+    const occurredAt = input.occurredAt || toLocalDateTimeStr(new Date());
+    if (!isValidIsoDateTime(occurredAt)) {
+      throw new Error('Invalid transaction date or time');
+    }
+    const tx = {
+      syncId: createUuid(),
+      updatedAt: nowIso,
+      deletedAt: null,
+      type: input.type,
+      amount,
+      walletSyncId: w.syncId,
+      destinationWalletSyncId: dest?.syncId ?? null,
+      destinationAmount: destAmt,
+      categorySyncId: catSyncs[0] ?? null,
+      categorySyncIds: catSyncs,
+      occurredAt,
+      note: (input.note ?? '').trim(),
+      tags: normalizeTags(input.tags),
+      recurringSyncId: null,
+      createdAt: nowIso,
+    };
+    st.dataset.transactions.push(tx);
+    return tx;
+  }
+
+  function toPendingReceiptDto(
+    st: MobileStoreState,
+    r: SyncPendingReceiptRecord,
+  ): PendingReceipt {
+    const w = r.walletSyncId
+      ? st.dataset.wallets.find((x) => x.syncId === r.walletSyncId && x.deletedAt == null)
+      : undefined;
+    const matchedCats = (r.categorySyncIds ?? [])
+      .map((s) => st.dataset.categories.find((c) => c.syncId === s && c.deletedAt == null))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+
+    return {
+      id: ensureNumericId(st, r.syncId),
+      status: r.status,
+      source: r.source,
+      type: r.type,
+      amount: r.amount,
+      walletId: w ? ensureNumericId(st, w.syncId) : null,
+      walletName: w ? w.name : null,
+      categoryIds: matchedCats.map((c) => ensureNumericId(st, c.syncId)),
+      categoryNames: matchedCats.map((c) => c.name),
+      occurredAt: r.occurredAt,
+      note: r.note,
+      tags: r.tags ?? [],
+      referenceCode: r.referenceCode ?? '',
+      fingerprint: r.fingerprint ?? '',
+      rawText: r.rawText ?? '',
+      createdAt: r.createdAt,
+    };
   }
 
   function toCategoryDto(
@@ -673,44 +780,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
       },
       create: async (input: CreateTransactionInput) => {
         const st = await getState();
-        const w = findById(st, st.dataset.wallets, input.walletId);
-        if (!w) throw new Error('Source wallet not found');
-        const dest = input.destinationWalletId
-          ? findById(st, st.dataset.wallets, input.destinationWalletId)
-          : undefined;
-        const catSyncs = resolveInputCatSyncs(st, input.type, input.categoryIds, input.categoryId);
-        const nowIso = new Date().toISOString();
-        const amount = roundMoney(Number(input.amount), w.currency);
-        const destAmt =
-          input.type === 'transfer' && dest
-            ? roundMoney(
-                input.destinationAmount ??
-                  suggestTransferDestinationAmount(amount, w.exchangeRate, dest.exchangeRate, dest.currency),
-                dest.currency,
-              )
-            : null;
-        const occurredAt = input.occurredAt || toLocalDateTimeStr(new Date());
-        if (!isValidIsoDateTime(occurredAt)) {
-          throw new Error('Invalid transaction date or time');
-        }
-        const tx = {
-          syncId: createUuid(),
-          updatedAt: nowIso,
-          deletedAt: null,
-          type: input.type,
-          amount,
-          walletSyncId: w.syncId,
-          destinationWalletSyncId: dest?.syncId ?? null,
-          destinationAmount: destAmt,
-          categorySyncId: catSyncs[0] ?? null,
-          categorySyncIds: catSyncs,
-          occurredAt,
-          note: (input.note ?? '').trim(),
-          tags: normalizeTags(input.tags),
-          recurringSyncId: null,
-          createdAt: nowIso,
-        };
-        st.dataset.transactions.push(tx);
+        const tx = insertMobileTransaction(st, input);
         await persist(st);
         return toTxDto(st, tx);
       },
@@ -775,27 +845,124 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
       },
       suggest: async (note, type): Promise<SuggestionResult> => {
         const st = await getState();
-        const words = note.trim().toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
-        const matches = st.dataset.transactions.filter(
-          (t) => t.deletedAt == null && t.type === type && getEntityCatSyncIds(t).length > 0,
-        );
-        for (let i = matches.length - 1; i >= 0; i--) {
-          const row = matches[i];
-          if (words.length === 0 || words.some((w) => row.note.toLowerCase().includes(w))) {
-            const catIds = getEntityCatSyncIds(row)
-              .map((s) =>
-                st.dataset.categories.find(
-                  (c) => c.syncId === s && c.deletedAt == null && !c.isArchived,
-                ),
-              )
-              .filter((c): c is NonNullable<typeof c> => Boolean(c))
-              .map((c) => ensureNumericId(st, c.syncId));
-            if (catIds.length > 0) {
-              return { categoryId: catIds[0], categoryIds: catIds, tags: row.tags.slice(0, 3) };
-            }
+        return computeMobileSuggestion(st, note, type);
+      },
+    },
+    receipts: {
+      listPending: async (): Promise<PendingReceipt[]> => {
+        const st = await getState();
+        const list = (st.dataset.pendingReceipts ?? [])
+          .filter((r) => r.deletedAt == null && r.status === 'pending')
+          .slice()
+          .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.createdAt.localeCompare(a.createdAt));
+        return list.map((r) => toPendingReceiptDto(st, r));
+      },
+      ocrImageDataUrl: async (dataUrl: string) => {
+        const rawText = await ocrNativeImageDataUrl(dataUrl);
+        const parsed = parseBankReceiptText(rawText);
+        return {
+          rawText,
+          parsed: {
+            type: parsed.type,
+            amount: parsed.amount,
+            occurredAt: parsed.occurredAt,
+            note: parsed.note,
+            referenceCode: parsed.referenceCode,
+            fingerprint: parsed.fingerprint,
+            bankHint: parsed.bankHint,
+          },
+        };
+      },
+      createFromOcr: async (input: CreatePendingReceiptInput) => {
+        const st = await getState();
+        st.dataset.pendingReceipts = st.dataset.pendingReceipts ?? [];
+        const parsed = parseBankReceiptText(input.rawText || '');
+        const type = input.type ?? parsed.type;
+        const rawAmount = input.amount !== undefined ? input.amount : parsed.amount;
+        const amount =
+          Number.isFinite(rawAmount) && rawAmount > 0
+            ? roundMoney(rawAmount, st.settings.primaryCurrency)
+            : 0;
+        const occurredAt = input.occurredAt || parsed.occurredAt;
+        const note = (input.note !== undefined ? input.note : parsed.note).trim();
+        const referenceCode = (input.referenceCode ?? parsed.referenceCode).trim().toUpperCase();
+        const fingerprint = (input.fingerprint || parsed.fingerprint).trim();
+        const source = input.source ?? 'image_upload';
+
+        if (fingerprint) {
+          const existing = st.dataset.pendingReceipts.find(
+            (r) =>
+              r.deletedAt == null &&
+              r.fingerprint === fingerprint &&
+              (r.status === 'pending' || r.status === 'approved'),
+          );
+          if (existing) {
+            return { receipt: toPendingReceiptDto(st, existing), deduplicated: true };
           }
         }
-        return { categoryId: null, categoryIds: [], tags: [] };
+
+        const candidateWalletId =
+          input.walletId !== undefined ? input.walletId : (st.settings.defaultReceiptWalletId ?? null);
+        const wallet =
+          candidateWalletId != null ? findById(st, st.dataset.wallets, candidateWalletId) : undefined;
+        const walletSyncId = wallet && !wallet.isArchived ? wallet.syncId : null;
+
+        const suggestion = computeMobileSuggestion(st, note, type);
+        const catIds =
+          input.categoryIds && input.categoryIds.length > 0
+            ? input.categoryIds
+            : (suggestion.categoryIds ?? (suggestion.categoryId ? [suggestion.categoryId] : []));
+        const categorySyncIds = catIds
+          .map((cid) => findById(st, st.dataset.categories, cid)?.syncId)
+          .filter((s): s is string => Boolean(s));
+        const tags = input.tags && input.tags.length > 0 ? input.tags : suggestion.tags;
+
+        const nowIso = new Date().toISOString();
+        const rec: SyncPendingReceiptRecord = {
+          syncId: createUuid(),
+          updatedAt: nowIso,
+          deletedAt: null,
+          status: 'pending',
+          source,
+          type,
+          amount,
+          walletSyncId,
+          categorySyncIds,
+          occurredAt,
+          note,
+          tags,
+          referenceCode,
+          fingerprint,
+          rawText: input.rawText ?? '',
+          createdAt: nowIso,
+        };
+        st.dataset.pendingReceipts.push(rec);
+        await persist(st);
+        return { receipt: toPendingReceiptDto(st, rec), deduplicated: false };
+      },
+      approve: async (id: number, txInput: CreateTransactionInput) => {
+        const st = await getState();
+        st.dataset.pendingReceipts = st.dataset.pendingReceipts ?? [];
+        const rec = findById(st, st.dataset.pendingReceipts, id);
+        if (!rec || rec.deletedAt != null) throw new Error('Pending receipt not found');
+        if (rec.status !== 'pending') throw new Error('Pending receipt already processed');
+
+        const tx = insertMobileTransaction(st, txInput);
+        rec.status = 'approved';
+        rec.updatedAt = new Date().toISOString();
+        await persist(st);
+        return toTxDto(st, tx);
+      },
+      discard: async (id: number) => {
+        const st = await getState();
+        st.dataset.pendingReceipts = st.dataset.pendingReceipts ?? [];
+        const rec = findById(st, st.dataset.pendingReceipts, id);
+        if (!rec || rec.deletedAt != null) return;
+        const nowIso = new Date().toISOString();
+        rec.status = 'discarded';
+        rec.deletedAt = nowIso;
+        rec.updatedAt = nowIso;
+        await persist(st);
       },
     },
     budgets: {
@@ -1479,11 +1646,12 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
           const cleanUrl = url.trim().replace(/\/+$/, '');
           const cleanToken = token.trim().toUpperCase();
 
-          // On first-ever pairing with an untouched phone (0 transactions) OR explicit overwrite request,
-          // send empty dataset so phone cleanly adopts Desktop's clean state
+          // On first-ever pairing with an untouched phone (0 transactions & 0 pending receipts)
+          // OR explicit overwrite request, send empty dataset so phone cleanly adopts Desktop's clean state
           const isFirstUnusedPair =
             st.syncConfig.lastSyncedAt == null &&
-            st.dataset.transactions.filter((t) => t.deletedAt == null).length === 0;
+            st.dataset.transactions.filter((t) => t.deletedAt == null).length === 0 &&
+            (st.dataset.pendingReceipts ?? []).filter((r) => r.deletedAt == null).length === 0;
           const adoptPeerDirectly = Boolean(options?.overwriteLocalFromPeer) || isFirstUnusedPair;
 
           const outgoing: SyncDataset = adoptPeerDirectly
@@ -1494,6 +1662,7 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
                 budgets: [],
                 recurringRules: [],
                 pendingRecurring: [],
+                pendingReceipts: [],
               }
             : st.dataset;
 

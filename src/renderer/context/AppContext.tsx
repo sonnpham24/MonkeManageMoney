@@ -1,8 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { DICTIONARIES, type I18nDict } from '../../shared/i18n';
+import {
+  drainNativeSharedReceipts,
+  subscribeNativeSharedReceipts,
+} from '../../mobile/receiptShareBridge';
 import type {
   AppSettings,
   Category,
+  PendingReceipt,
   PendingRecurring,
   TransactionWithDetails,
   UpdaterState,
@@ -16,6 +21,7 @@ export type NavPage =
   | 'categories'
   | 'budgets'
   | 'recurring'
+  | 'receipts'
   | 'importExport'
   | 'phoneSync'
   | 'settings';
@@ -33,18 +39,27 @@ interface AppContextValue {
   categories: Category[];
   allTags: string[];
   pendingRecurring: PendingRecurring[];
+  pendingReceipts: PendingReceipt[];
   isLocked: boolean;
   isLoading: boolean;
   activePage: NavPage;
   setActivePage: (page: NavPage) => void;
-  txModalState: { open: boolean; editing: TransactionWithDetails | null; duplicateMode?: boolean };
+  txModalState: {
+    open: boolean;
+    editing: TransactionWithDetails | null;
+    duplicateMode?: boolean;
+    receiptDraft?: PendingReceipt | null;
+  };
   openNewTxModal: () => void;
   openEditTxModal: (tx: TransactionWithDetails) => void;
   openDuplicateTxModal: (tx: TransactionWithDetails) => void;
+  openApproveReceiptModal: (receipt: PendingReceipt) => void;
   closeTxModal: () => void;
   refreshAll: () => Promise<void>;
   updateAppSettings: (
-    patch: Partial<Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme'>>,
+    patch: Partial<
+      Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme' | 'defaultReceiptWalletId'>
+    >,
   ) => Promise<void>;
   unlockWithPin: (pin: string) => Promise<boolean>;
   unlockWithRecovery: (code: string, newPin: string) => Promise<boolean>;
@@ -82,6 +97,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [pendingRecurring, setPendingRecurring] = useState<PendingRecurring[]>([]);
+  const [pendingReceipts, setPendingReceipts] = useState<PendingReceipt[]>([]);
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [activePage, setActivePage] = useState<NavPage>('dashboard');
@@ -93,6 +109,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     open: boolean;
     editing: TransactionWithDetails | null;
     duplicateMode?: boolean;
+    receiptDraft?: PendingReceipt | null;
   }>({ open: false, editing: null });
 
   const notify = useCallback((text: string, kind: 'success' | 'error' | 'info' = 'success') => {
@@ -113,16 +130,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [settings.theme]);
 
   const loadUnlockedData = useCallback(async () => {
-    const [w, c, tags, pending] = await Promise.all([
+    const [w, c, tags, pending, receipts] = await Promise.all([
       window.api.wallets.list(true),
       window.api.categories.list(true),
       window.api.transactions.listTags(),
       window.api.recurring.syncDue(),
+      window.api.receipts?.listPending ? window.api.receipts.listPending() : Promise.resolve([]),
     ]);
     setWallets(w);
     setCategories(c);
     setAllTags(tags);
     setPendingRecurring(pending);
+    setPendingReceipts(receipts);
     setDataVersion((v) => v + 1);
   }, []);
 
@@ -179,8 +198,55 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [loadUnlockedData]);
 
+  useEffect(() => {
+    if (isLoading || isLocked || !window.api?.receipts?.createFromOcr) return;
+    let active = true;
+    let unsub: (() => void) | undefined;
+
+    const ingestNativeItem = async (items: Array<{ rawText: string; source: 'android_share' }>) => {
+      if (!active || items.length === 0) return;
+      let added = 0;
+      for (const item of items) {
+        if (!item.rawText.trim()) continue;
+        const res = await window.api.receipts.createFromOcr({
+          rawText: item.rawText,
+          source: item.source,
+        });
+        if (!res.deduplicated) added++;
+      }
+      if (active) {
+        await loadUnlockedData();
+        if (added > 0) {
+          const dict = DICTIONARIES[settings.language];
+          notify(dict.receipts.addedCount.replace('{count}', String(added)));
+          setActivePage('receipts');
+        }
+      }
+    };
+
+    void drainNativeSharedReceipts().then((items) => ingestNativeItem(items));
+    void subscribeNativeSharedReceipts((item) => {
+      void ingestNativeItem([item]);
+    }).then((fn) => {
+      if (active) {
+        unsub = fn;
+      } else {
+        fn();
+      }
+    });
+
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [isLoading, isLocked, loadUnlockedData, notify, settings.language]);
+
   const updateAppSettings = useCallback(
-    async (patch: Partial<Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme'>>) => {
+    async (
+      patch: Partial<
+        Pick<AppSettings, 'language' | 'primaryCurrency' | 'theme' | 'defaultReceiptWalletId'>
+      >,
+    ) => {
       const next = await window.api.settings.update(patch);
       setSettings(next);
       setDataVersion((v) => v + 1);
@@ -236,8 +302,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setTxModalState({ open: true, editing: tx, duplicateMode: true }),
     [],
   );
+  const openApproveReceiptModal = useCallback(
+    (receipt: PendingReceipt) =>
+      setTxModalState({ open: true, editing: null, duplicateMode: false, receiptDraft: receipt }),
+    [],
+  );
   const closeTxModal = useCallback(
-    () => setTxModalState({ open: false, editing: null }),
+    () => setTxModalState({ open: false, editing: null, receiptDraft: null }),
     [],
   );
 
@@ -248,6 +319,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     categories,
     allTags,
     pendingRecurring,
+    pendingReceipts,
     isLocked,
     isLoading,
     activePage,
@@ -256,6 +328,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     openNewTxModal,
     openEditTxModal,
     openDuplicateTxModal,
+    openApproveReceiptModal,
     closeTxModal,
     refreshAll,
     updateAppSettings,

@@ -3,6 +3,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Clock,
+  ReceiptText,
   Scale,
   Wallet as WalletIcon,
 } from 'lucide-react';
@@ -33,7 +34,7 @@ import { formatIsoDateTimeToDmy, toLocalDateStr, validateDateRange } from '../..
 import type { CategoryKind, DashboardSummary, PeriodPreset } from '../../shared/types';
 
 export function DashboardPage() {
-  const { dict, settings, pendingRecurring, setActivePage, dataVersion } = useApp();
+  const { dict, settings, pendingRecurring, pendingReceipts, setActivePage, dataVersion } = useApp();
   const [preset, setPreset] = useState<PeriodPreset>('month');
   const [customFrom, setCustomFrom] = useState<string>(toLocalDateStr(new Date()));
   const [customTo, setCustomTo] = useState<string>(toLocalDateStr(new Date()));
@@ -146,6 +147,25 @@ export function DashboardPage() {
             type="button"
             onClick={() => setActivePage('recurring')}
             className="rounded-lg bg-amber-600 hover:bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white"
+          >
+            {dict.dashboard.reviewNow}
+          </button>
+        </div>
+      )}
+
+      {/* Pending Bank Receipts Alert */}
+      {pendingReceipts.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C85A32]/30 dark:border-[#F0926E]/30 bg-[#F7EFE5] dark:bg-[#2C211B] px-4 py-3">
+          <div className="flex items-center gap-2.5 text-sm text-[#9E3E1B] dark:text-[#F0926E]">
+            <ReceiptText className="h-4 w-4 shrink-0" />
+            <span>
+              <strong>{pendingReceipts.length}</strong> — {dict.dashboard.pendingReceiptBanner}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActivePage('receipts')}
+            className="rounded-lg bg-[#C85A32] hover:bg-[#B24B26] px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
           >
             {dict.dashboard.reviewNow}
           </button>

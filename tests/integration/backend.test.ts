@@ -31,6 +31,12 @@ import {
   skipPendingRecurring,
   syncDueRecurring,
 } from '../../src/main/services/recurringService';
+import {
+  approvePendingReceipt,
+  createPendingReceipt,
+  discardPendingReceipt,
+  listPendingReceipts,
+} from '../../src/main/services/receiptService';
 import { getDashboardSummary } from '../../src/main/services/dashboardService';
 import {
   disablePin,
@@ -61,6 +67,7 @@ describe('Backend SQLite Integration', () => {
       primaryCurrency: 'VND',
       theme: 'light',
       pinEnabled: false,
+      defaultReceiptWalletId: null,
     });
     const wallets = listWallets(db);
     expect(wallets.length).toBe(1);
@@ -619,5 +626,71 @@ describe('Backend SQLite Integration', () => {
     });
     expect(novComparisonSummary.overallBudgetPrimary).toBeDefined();
     expect(novComparisonSummary.spendingPace?.isPeriodCompleted).toBeDefined();
+  });
+
+  it('queues scanned bank receipts with default wallet, deduplicates identical refs, and commits transaction on approve', () => {
+    const tcbWallet = createWallet(db, {
+      name: 'Techcombank',
+      type: 'bank',
+      currency: 'VND',
+      exchangeRate: 1,
+      initialBalance: 5000000,
+    });
+    updateSettings(db, { defaultReceiptWalletId: tcbWallet.id });
+    expect(getSettings(db).defaultReceiptWalletId).toBe(tcbWallet.id);
+
+    const foodCat = listCategories(db).find((c) => c.kind === 'expense')!;
+    const rawOcr = `
+      TECHCOMBANK
+      Chuyển tiền thành công
+      VND 120,000
+      Lời nhắn: An trua van phong
+      Thời gian: 08/12/2026 12:10
+      Mã giao dịch: FT26342000111
+    `;
+
+    const first = createPendingReceipt(db, {
+      rawText: rawOcr,
+      source: 'android_share',
+    });
+    expect(first.deduplicated).toBe(false);
+    expect(first.receipt.walletId).toBe(tcbWallet.id);
+    expect(first.receipt.amount).toBe(120000);
+    expect(first.receipt.referenceCode).toBe('FT26342000111');
+
+    // Wallet balance is NOT affected while receipt is pending
+    expect(getWalletById(db, tcbWallet.id)!.currentBalance).toBe(5000000);
+
+    // Sharing same receipt again deduplicates instead of creating duplicate pending row
+    const duplicateShare = createPendingReceipt(db, {
+      rawText: rawOcr,
+      source: 'image_upload',
+    });
+    expect(duplicateShare.deduplicated).toBe(true);
+    expect(listPendingReceipts(db)).toHaveLength(1);
+
+    // Approve receipt -> atomically creates real transaction & updates wallet balance
+    const createdTx = approvePendingReceipt(db, first.receipt.id, {
+      type: 'expense',
+      amount: 120000,
+      walletId: tcbWallet.id,
+      categoryIds: [foodCat.id],
+      occurredAt: first.receipt.occurredAt,
+      note: 'Ăn trưa cùng team',
+      tags: ['office'],
+    });
+    expect(createdTx.amount).toBe(120000);
+    expect(getWalletById(db, tcbWallet.id)!.currentBalance).toBe(4880000);
+    expect(listPendingReceipts(db)).toHaveLength(0);
+
+    // Create another and discard it cleanly
+    const second = createPendingReceipt(db, {
+      rawText: 'VND 50,000\n08/12/2026 15:00\nMã giao dịch FT26342000999',
+      source: 'image_upload',
+    });
+    expect(listPendingReceipts(db)).toHaveLength(1);
+    discardPendingReceipt(db, second.receipt.id);
+    expect(listPendingReceipts(db)).toHaveLength(0);
+    expect(getWalletById(db, tcbWallet.id)!.currentBalance).toBe(4880000);
   });
 });

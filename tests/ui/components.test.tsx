@@ -11,6 +11,7 @@ import { Sidebar } from '../../src/renderer/components/Sidebar';
 import { WalletsPage } from '../../src/renderer/pages/WalletsPage';
 import { DashboardPage } from '../../src/renderer/pages/DashboardPage';
 import { SettingsPage } from '../../src/renderer/pages/SettingsPage';
+import { ReceiptQueuePage } from '../../src/renderer/pages/ReceiptQueuePage';
 import { UpdateModal } from '../../src/renderer/components/UpdateModal';
 import { PhoneSyncPage } from '../../src/renderer/pages/PhoneSyncPage';
 import type { MonkeApi } from '../../src/shared/types';
@@ -126,6 +127,24 @@ function createMockApi(overrides?: Partial<MonkeApi>): MonkeApi {
       listPending: vi.fn().mockResolvedValue([]),
       approvePending: vi.fn(),
       skipPending: vi.fn(),
+    },
+    receipts: {
+      listPending: vi.fn().mockResolvedValue([]),
+      ocrImageDataUrl: vi.fn().mockResolvedValue({
+        rawText: 'TECHCOMBANK\nVND 95,000\n08/12/2026 09:30\nLời nhắn: Banh mi',
+        parsed: {
+          type: 'expense',
+          amount: 95000,
+          occurredAt: '2026-12-08T09:30',
+          note: 'Banh mi',
+          referenceCode: '',
+          fingerprint: 'tx:expense:95000:2026-12-08T09:30:banh mi',
+          bankHint: 'Techcombank',
+        },
+      }),
+      createFromOcr: vi.fn(),
+      approve: vi.fn(),
+      discard: vi.fn(),
     },
     dashboard: {
       getSummary: vi.fn().mockResolvedValue({
@@ -1289,5 +1308,88 @@ describe('UI Components', () => {
     expect(css).toContain('.recharts-tooltip-label');
     expect(css).toContain('.dark .recharts-default-tooltip');
     expect(css).toContain('.dark .recharts-tooltip-label');
+  });
+
+  it('ReceiptQueuePage uploads receipt image, approves via TransactionModal, and discards items', async () => {
+    const pendingItem = {
+      id: 77,
+      status: 'pending' as const,
+      source: 'android_share' as const,
+      type: 'expense' as const,
+      amount: 165000,
+      walletId: 1,
+      walletName: 'Tiền mặt',
+      categoryIds: [1],
+      categoryNames: ['Ăn uống'],
+      occurredAt: '2026-12-08T12:15',
+      note: 'Com trua Techcombank',
+      tags: [],
+      referenceCode: 'FT26342999000',
+      fingerprint: 'ref:FT26342999000',
+      rawText: 'TECHCOMBANK\nVND 165,000',
+      createdAt: '2026-12-08T12:16:00.000Z',
+    };
+    const approveSpy = vi.fn().mockResolvedValue({ id: 500 });
+    const discardSpy = vi.fn().mockResolvedValue(undefined);
+    const createFromOcrSpy = vi.fn().mockResolvedValue({ receipt: pendingItem, deduplicated: false });
+    const ocrSpy = vi.fn().mockResolvedValue({
+      rawText: pendingItem.rawText,
+      parsed: {
+        type: 'expense' as const,
+        amount: 165000,
+        occurredAt: '2026-12-08T12:15',
+        note: 'Com trua Techcombank',
+        referenceCode: 'FT26342999000',
+        fingerprint: 'ref:FT26342999000',
+        bankHint: 'Techcombank',
+      },
+    });
+
+    window.api = createMockApi({
+      receipts: {
+        listPending: vi.fn().mockResolvedValue([pendingItem]),
+        ocrImageDataUrl: ocrSpy,
+        createFromOcr: createFromOcrSpy,
+        approve: approveSpy,
+        discard: discardSpy,
+      },
+    });
+
+    const { container } = render(
+      <AppProvider>
+        <ReceiptQueuePage />
+        <TransactionModal />
+      </AppProvider>,
+    );
+
+    expect(await screen.findByText('Com trua Techcombank')).toBeInTheDocument();
+    expect(screen.getByText(/FT26342999000/)).toBeInTheDocument();
+
+    // Upload image triggers OCR + createFromOcr
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const fakeFile = new File(['fake-png-bytes'], 'receipt.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [fakeFile] } });
+    await waitFor(() => expect(ocrSpy).toHaveBeenCalled());
+    await waitFor(() => expect(createFromOcrSpy).toHaveBeenCalled());
+
+    // Approve opens prefilled TransactionModal -> submit calls receipts.approve
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa & Xác nhận' }));
+    const submitBtn = await screen.findByRole('button', { name: 'Thêm' });
+    fireEvent.click(submitBtn);
+    await waitFor(() =>
+      expect(approveSpy).toHaveBeenCalledWith(
+        77,
+        expect.objectContaining({
+          type: 'expense',
+          amount: 165000,
+          walletId: 1,
+          note: 'Com trua Techcombank',
+        }),
+      ),
+    );
+
+    // Discard calls receipts.discard
+    fireEvent.click(screen.getByRole('button', { name: 'Bỏ qua' }));
+    await waitFor(() => expect(discardSpy).toHaveBeenCalledWith(77));
   });
 });

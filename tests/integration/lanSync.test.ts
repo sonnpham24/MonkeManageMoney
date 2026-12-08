@@ -9,6 +9,10 @@ import {
   listTransactions,
 } from '../../src/main/services/transactionService';
 import { deduplicateLocalDatabase } from '../../src/main/services/syncService';
+import {
+  approvePendingReceipt,
+  listPendingReceipts,
+} from '../../src/main/services/receiptService';
 import { LanSyncServer } from '../../src/main/services/lanSyncServer';
 import { createMobileApi } from '../../src/mobile/mobileApi';
 import fs from 'node:fs';
@@ -392,5 +396,53 @@ describe('LAN 2-Way Sync & SQLite Sync Migration Integration', () => {
     expect(cleanup.removedTransactions).toBe(1);
     expect(listWallets(db).filter((w) => w.name === 'Ví Test')).toHaveLength(1);
     expect(listTransactions(db).filter((t) => t.note === 'Same Tx')).toHaveLength(1);
+  });
+
+  it('syncs pending bank receipts 2-way between Mobile and Desktop and prevents double confirmation', async () => {
+    const db = openDatabase(':memory:');
+    dbs.push(db);
+    const server = new LanSyncServer(db, () => null);
+    servers.push(server);
+    const status = await server.start();
+    const pairUrl = `http://127.0.0.1:${status.port}`;
+
+    const mobile = createMobileApi();
+    const mobileWallets = await mobile.wallets.list();
+    await mobile.receipts.createFromOcr({
+      rawText:
+        'TECHCOMBANK\nChuyển tiền thành công\nVND 240,000\n08/12/2026 11:20\nLời nhắn: Tra sua team\nMã giao dịch FT26342888111',
+      source: 'android_share',
+      walletId: mobileWallets[0].id,
+    });
+
+    // 1. Mobile syncs pending receipt up to PC
+    const firstSync = await mobile.sync.syncWithPeer(pairUrl, status.token!);
+    expect(firstSync.ok).toBe(true);
+
+    const pcPending = listPendingReceipts(db);
+    expect(pcPending).toHaveLength(1);
+    expect(pcPending[0].amount).toBe(240000);
+    expect(pcPending[0].referenceCode).toBe('FT26342888111');
+
+    // 2. User approves the receipt on PC
+    const pcFood = listCategories(db).find((c) => c.kind === 'expense')!;
+    const pcWallets = listWallets(db);
+    approvePendingReceipt(db, pcPending[0].id, {
+      type: 'expense',
+      amount: 240000,
+      walletId: pcWallets[0].id,
+      categoryIds: [pcFood.id],
+      occurredAt: pcPending[0].occurredAt,
+      note: 'Trà sữa team',
+      tags: [],
+    });
+    expect(listPendingReceipts(db)).toHaveLength(0);
+
+    // 3. Second sync brings approval & real transaction back to Mobile cleanly
+    const secondSync = await mobile.sync.syncWithPeer(pairUrl, status.token!);
+    expect(secondSync.ok).toBe(true);
+    expect(await mobile.receipts.listPending()).toHaveLength(0);
+    const mobileTxs = await mobile.transactions.list();
+    expect(mobileTxs.some((t) => t.note === 'Trà sữa team' && t.amount === 240000)).toBe(true);
   });
 });

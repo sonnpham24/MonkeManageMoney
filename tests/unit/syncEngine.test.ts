@@ -294,6 +294,7 @@ describe('syncEngine LWW & Balance Recomputation', () => {
       removedTransactions: 1,
       removedBudgets: 1,
       removedRecurring: 1,
+      removedReceipts: 0,
     });
 
     const activeCats = dataset.categories.filter((c) => c.deletedAt == null);
