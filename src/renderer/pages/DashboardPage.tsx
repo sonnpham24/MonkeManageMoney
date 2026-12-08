@@ -340,6 +340,7 @@ export function DashboardPage() {
                   <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} width={70} />
                   <Tooltip
+                    cursor={{ fill: 'rgba(200, 90, 50, 0.08)' }}
                     formatter={(val: number) =>
                       formatMoney(val, settings.primaryCurrency, settings.language)
                     }

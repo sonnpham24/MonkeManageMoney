@@ -1277,4 +1277,17 @@ describe('UI Components', () => {
     expect(await screen.findByRole('option', { name: 'Tuần trước' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Tháng trước' })).toBeInTheDocument();
   });
+
+  it('index.css defines high-contrast Recharts tooltip label and background rules for light and dark themes', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/renderer/index.css'),
+      'utf8',
+    );
+    expect(css).toContain('.recharts-default-tooltip');
+    expect(css).toContain('.recharts-tooltip-label');
+    expect(css).toContain('.dark .recharts-default-tooltip');
+    expect(css).toContain('.dark .recharts-tooltip-label');
+  });
 });

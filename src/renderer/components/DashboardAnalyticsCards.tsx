@@ -101,6 +101,7 @@ export function PresetIncomeExpenseCard({ summary }: { summary: DashboardSummary
               <XAxis dataKey="name" tick={{ fontSize: 12 }} />
               <YAxis tick={{ fontSize: 11 }} width={54} tickFormatter={compactAxisAmount} />
               <Tooltip
+                cursor={{ fill: 'rgba(200, 90, 50, 0.08)' }}
                 formatter={(val: number) => [
                   formatMoney(val, settings.primaryCurrency, settings.language),
                   dict.transactions.amount,
@@ -264,6 +265,7 @@ export function BudgetVsAvailableCard({ summary }: { summary: DashboardSummary |
             <XAxis dataKey="name" tick={{ fontSize: 11 }} />
             <YAxis tick={{ fontSize: 11 }} width={54} tickFormatter={compactAxisAmount} />
             <Tooltip
+              cursor={{ fill: 'rgba(200, 90, 50, 0.08)' }}
               formatter={(val: number) => [
                 formatMoney(val, settings.primaryCurrency, settings.language),
                 dict.transactions.amount,
@@ -416,7 +418,7 @@ export function CategoryComparisonCard({ summary }: { summary: DashboardSummary 
             {dict.dashboard.currentPeriod}
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-xs bg-slate-400" />
+            <span className="h-2.5 w-2.5 rounded-xs bg-stone-500" />
             {dict.dashboard.previousPeriod}
           </span>
         </div>
@@ -431,6 +433,7 @@ export function CategoryComparisonCard({ summary }: { summary: DashboardSummary 
                 <XAxis dataKey="categoryName" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} width={54} tickFormatter={compactAxisAmount} />
                 <Tooltip
+                  cursor={{ fill: 'rgba(200, 90, 50, 0.08)' }}
                   formatter={(val: number) =>
                     formatMoney(val, settings.primaryCurrency, settings.language)
                   }
@@ -444,7 +447,7 @@ export function CategoryComparisonCard({ summary }: { summary: DashboardSummary 
                 <Bar
                   dataKey="previousPrimary"
                   name={dict.dashboard.previousPeriod}
-                  fill="#94A3B8"
+                  fill="#78716C"
                   radius={[4, 4, 0, 0]}
                 />
               </BarChart>
