@@ -1,6 +1,6 @@
 {
   "name": "monke-manage-money",
-  "version": "1.5.3",
+  "version": "1.6.0",
   "description": "Personal offline expense management desktop application for Windows",
   "main": "dist-electron/main/main.js",
   "scripts": {
