@@ -99,7 +99,7 @@ jobs:
           cd android
           chmod +x gradlew
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
+            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > app/release-keystore.jks
             export ANDROID_KEYSTORE_PATH="$(pwd)/app/release-keystore.jks"
             ./gradlew assembleRelease --no-daemon --max-workers=2 --init-script gradle/maven-mirror.init.gradle
             cp app/build/outputs/apk/release/app-release.apk ../MonkeManageMoney.apk
