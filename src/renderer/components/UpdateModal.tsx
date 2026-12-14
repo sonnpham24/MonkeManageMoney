@@ -96,6 +96,11 @@ export function UpdateModal() {
             <p className="text-sm text-stone-600 dark:text-stone-300">
               {dict.updater.downloadedMsg}
             </p>
+            {updaterState.errorMessage === 'INSTALL_PERMISSION_REQUIRED' && (
+              <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                {dict.updater.androidPermissionHint}
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"

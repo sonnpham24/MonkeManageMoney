@@ -211,9 +211,11 @@ export function SettingsPage() {
               {updaterState.status === 'downloading' &&
                 ` • ${dict.updater.downloading} (${updaterState.downloadPercent}%)`}
               {updaterState.status === 'downloaded' && ` • ${dict.updater.downloadedTitle}`}
-              {updaterState.status === 'error' &&
-                updaterState.errorMessage &&
-                ` • ${dict.updater.errorPrefix}: ${updaterState.errorMessage}`}
+              {updaterState.errorMessage === 'INSTALL_PERMISSION_REQUIRED'
+                ? ` • ${dict.updater.androidPermissionHint}`
+                : updaterState.status === 'error' &&
+                  updaterState.errorMessage &&
+                  ` • ${dict.updater.errorPrefix}: ${updaterState.errorMessage}`}
             </div>
           </div>
         </div>

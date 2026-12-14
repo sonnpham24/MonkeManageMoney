@@ -792,6 +792,21 @@ describe('UI Components', () => {
     const installBtns = await screen.findAllByRole('button', { name: 'Khởi động lại & Cài đặt' });
     fireEvent.click(installBtns[installBtns.length - 1]);
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1));
+
+    // When Android requires unknown-sources permission, keep downloaded state & show clear hint
+    act(() => {
+      listener?.({
+        status: 'downloaded',
+        currentVersion: '1.0.0',
+        availableVersion: '1.0.1',
+        releaseNotes: 'Fix bugs',
+        downloadPercent: 100,
+        errorMessage: 'INSTALL_PERMISSION_REQUIRED',
+      });
+    });
+    expect(
+      (await screen.findAllByText(/Cho phép cài đặt ứng dụng từ nguồn này/)).length,
+    ).toBeGreaterThan(0);
   });
 
   it('PhoneSyncPage toggles Desktop LAN sync server, changes sync mode, deduplicates, and displays QR + pair token', async () => {

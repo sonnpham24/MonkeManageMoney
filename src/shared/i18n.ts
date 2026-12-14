@@ -247,6 +247,7 @@ export interface I18nDict {
     downloadedTitle: string;
     downloadedMsg: string;
     restartInstallBtn: string;
+    androidPermissionHint: string;
     notPackaged: string;
     errorPrefix: string;
   };
@@ -570,7 +571,8 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       downloadedTitle: 'Sẵn sàng cài đặt',
       downloadedMsg: 'Bản cập nhật đã tải xong. Khởi động lại ứng dụng để cài đặt (dữ liệu của bạn được giữ nguyên).',
       restartInstallBtn: 'Khởi động lại & Cài đặt',
-      notPackaged: 'Chỉ khả dụng trên bản cài đặt .exe đã đóng gói',
+      androidPermissionHint: 'Hãy bật "Cho phép cài đặt ứng dụng từ nguồn này" trong Cài đặt Android rồi quay lại bấm Cài đặt lần nữa.',
+      notPackaged: 'Chỉ khả dụng trên bản cài đặt đã đóng gói (.exe / .apk)',
       errorPrefix: 'Lỗi kiểm tra cập nhật',
     },
     phoneSync: {
@@ -891,7 +893,8 @@ export const DICTIONARIES: Record<Language, I18nDict> = {
       downloadedTitle: 'Ready to Install',
       downloadedMsg: 'Update downloaded. Restart the app to install (your data is preserved).',
       restartInstallBtn: 'Restart & Install',
-      notPackaged: 'Only available in packaged .exe builds',
+      androidPermissionHint: 'Please enable "Install unknown apps" for MonkeManageMoney in Android Settings, then tap Install again.',
+      notPackaged: 'Only available in packaged builds (.exe / .apk)',
       errorPrefix: 'Update check failed',
     },
     phoneSync: {

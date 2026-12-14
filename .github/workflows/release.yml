@@ -90,13 +90,23 @@ jobs:
           npx cap sync android
 
       - name: Build Android APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --max-workers=2 --init-script gradle/maven-mirror.init.gradle
-
-      - name: Rename APK artifact
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk MonkeManageMoney.apk
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
+            export ANDROID_KEYSTORE_PATH="$(pwd)/app/release-keystore.jks"
+            ./gradlew assembleRelease --no-daemon --max-workers=2 --init-script gradle/maven-mirror.init.gradle
+            cp app/build/outputs/apk/release/app-release.apk ../MonkeManageMoney.apk
+          else
+            ./gradlew assembleDebug --no-daemon --max-workers=2 --init-script gradle/maven-mirror.init.gradle
+            cp app/build/outputs/apk/debug/app-debug.apk ../MonkeManageMoney.apk
+          fi
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4

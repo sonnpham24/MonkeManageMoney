@@ -1,14 +1,42 @@
+import groovy.json.JsonSlurper
+
 apply plugin: 'com.android.application'
+
+def pkgJsonFile = rootProject.file('../package.json')
+def appVersionName = '1.0.0'
+if (pkgJsonFile.exists()) {
+    def pkg = new JsonSlurper().parse(pkgJsonFile)
+    if (pkg?.version) {
+        appVersionName = pkg.version.toString().replaceAll(/[^0-9.].*$/, '')
+    }
+}
+def versionParts = appVersionName.split('\\.')
+def computedVersionCode = (versionParts.length >= 3)
+    ? (versionParts[0].toInteger() * 10000 + versionParts[1].toInteger() * 100 + versionParts[2].toInteger())
+    : 1
+
+def releaseKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+def hasReleaseKeystore = releaseKeystorePath != null && !releaseKeystorePath.trim().isEmpty() && file(releaseKeystorePath).exists()
 
 android {
     namespace = "io.github.sonnpham24.monkemanagemoney"
     compileSdk = rootProject.ext.compileSdkVersion
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            release {
+                storeFile file(releaseKeystorePath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASS')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASS')
+            }
+        }
+    }
     defaultConfig {
         applicationId "io.github.sonnpham24.monkemanagemoney"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode computedVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -18,6 +46,9 @@ android {
     }
     buildTypes {
         release {
+            if (hasReleaseKeystore) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

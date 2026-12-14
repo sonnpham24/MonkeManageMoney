@@ -4,6 +4,7 @@ import {
   drainNativeSharedReceipts,
   subscribeNativeSharedReceipts,
 } from '../../mobile/receiptShareBridge';
+import { isNativeAndroidUpdaterAvailable } from '../../mobile/appUpdaterBridge';
 import type {
   AppSettings,
   Category,
@@ -188,6 +189,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsub();
     };
   }, []);
+
+  useEffect(() => {
+    if (isLoading || isLocked || !isNativeAndroidUpdaterAvailable()) return;
+    void window.api?.updater?.checkForUpdates?.(true);
+  }, [isLoading, isLocked]);
 
   useEffect(() => {
     const unsub = window.api?.sync?.onRemoteSync?.(() => {

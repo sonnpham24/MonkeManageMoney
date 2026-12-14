@@ -8,6 +8,10 @@ import {
 import { normalizeCategoryIdList } from '../shared/categoryUtils';
 import { parseBankReceiptText } from '../shared/receiptParser';
 import {
+  MobileUpdaterController,
+  parseGitHubLatestRelease,
+} from '../shared/androidUpdaterUtils';
+import {
   advanceDueDate,
   formatIsoDateTimeToDmy,
   getBudgetTargetMonth,
@@ -36,6 +40,11 @@ import {
   type MobileStoreState,
 } from './mobileStorage';
 import { ocrNativeImageDataUrl } from './receiptShareBridge';
+import {
+  downloadAndroidUpdateApk,
+  installAndroidUpdateApk,
+  isNativeAndroidUpdaterAvailable,
+} from './appUpdaterBridge';
 import type {
   Budget,
   BudgetAlertLevel,
@@ -163,6 +172,20 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
   let initializedLock = false;
   let syncInFlight: Promise<SyncRunResult> | null = null;
   const syncListeners = new Set<() => void>();
+  const androidUpdater = new MobileUpdaterController({
+    isNativeAndroid: isNativeAndroidUpdaterAvailable(),
+    currentVersion: pkg.version,
+    fetchLatestRelease: async () => {
+      const resp = await fetch(
+        'https://api.github.com/repos/sonnpham24/MonkeManageMoney/releases/latest',
+        { headers: { Accept: 'application/vnd.github+json' } },
+      );
+      if (!resp.ok) throw new Error(`HTTP_${resp.status}`);
+      return parseGitHubLatestRelease(await resp.json());
+    },
+    downloadApk: downloadAndroidUpdateApk,
+    installApk: installAndroidUpdateApk,
+  });
 
   async function getState(): Promise<MobileStoreState> {
     if (!statePromise) {
@@ -1580,25 +1603,11 @@ export function createMobileApi(): MonkeApi & { __isMobile: true } {
       },
     },
     updater: {
-      getState: async (): Promise<UpdaterState> => ({
-        status: 'not-packaged',
-        currentVersion: pkg.version,
-        availableVersion: null,
-        releaseNotes: null,
-        downloadPercent: 0,
-        errorMessage: null,
-      }),
-      checkForUpdates: async () => ({
-        status: 'not-packaged',
-        currentVersion: pkg.version,
-        availableVersion: null,
-        releaseNotes: null,
-        downloadPercent: 0,
-        errorMessage: null,
-      }),
-      downloadUpdate: async () => {},
-      installUpdate: async () => {},
-      onStateChange: () => () => {},
+      getState: async (): Promise<UpdaterState> => androidUpdater.getState(),
+      checkForUpdates: async (silent = false) => androidUpdater.checkForUpdates(silent),
+      downloadUpdate: async () => androidUpdater.downloadUpdate(),
+      installUpdate: async () => androidUpdater.installUpdate(),
+      onStateChange: (cb) => androidUpdater.onStateChange(cb),
     },
     sync: {
       getServerStatus: async (): Promise<LanServerStatus> => ({

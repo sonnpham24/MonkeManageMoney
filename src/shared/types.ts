@@ -646,7 +646,7 @@ export interface MonkeApi {
   };
   updater: {
     getState: () => Promise<UpdaterState>;
-    checkForUpdates: () => Promise<UpdaterState>;
+    checkForUpdates: (silent?: boolean) => Promise<UpdaterState>;
     downloadUpdate: () => Promise<void>;
     installUpdate: () => Promise<void>;
     onStateChange: (cb: (state: UpdaterState) => void) => () => void;
